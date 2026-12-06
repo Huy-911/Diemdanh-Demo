@@ -8,13 +8,46 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
+-- 0.1. DỌN DẸP AN TOÀN SCHEMA CŨ KHÔNG TƯƠNG THÍCH (CHỈ KHI CÁC BẢNG ĐANG TRỐNG)
+DO $$
+DECLARE
+  v_has_old_students boolean := false;
+  v_students_count bigint := 0;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'students'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'students' AND column_name = 'name'
+  ) THEN
+    v_has_old_students := true;
+    EXECUTE 'SELECT count(*) FROM public.students' INTO v_students_count;
+    IF v_students_count = 0 THEN
+      DROP TABLE IF EXISTS public.activity_logs CASCADE;
+      DROP TABLE IF EXISTS public.support_messages CASCADE;
+      DROP TABLE IF EXISTS public.certificates CASCADE;
+      DROP TABLE IF EXISTS public.attendance_archives CASCADE;
+      DROP TABLE IF EXISTS public.attendance_records CASCADE;
+      DROP TABLE IF EXISTS public.attendance_sessions CASCADE;
+      DROP TABLE IF EXISTS public.students CASCADE;
+      DROP TABLE IF EXISTS public.classes CASCADE;
+      DROP TABLE IF EXISTS public.profiles CASCADE;
+    ELSE
+      RAISE EXCEPTION 'Bảng public.students cũ đang có % dòng dữ liệu. Vui lòng sao lưu trước khi nâng cấp.', v_students_count;
+    END IF;
+  END IF;
+END $$;
+
 -- 1. HÀM TIỆN ÍCH CHUẨN HÓA TIẾNG VIỆT & PHÂN QUYỀN
 CREATE OR REPLACE FUNCTION public.normalize_vn_text(input_text text)
 RETURNS text
-LANGUAGE sql
-IMMUTABLE
+LANGUAGE plpgsql
+STABLE
+SET search_path = public, extensions
 AS $$
-  SELECT lower(
+BEGIN
+  RETURN lower(
     regexp_replace(
       trim(
         replace(
@@ -25,6 +58,7 @@ AS $$
       '\s+', ' ', 'g'
     )
   );
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.set_updated_at()
@@ -74,7 +108,7 @@ CREATE TABLE IF NOT EXISTS public.students (
   id bigserial PRIMARY KEY,
   mssv text NOT NULL UNIQUE,
   name text NOT NULL,
-  normalized_name text GENERATED ALWAYS AS (public.normalize_vn_text(name)) STORED,
+  normalized_name text NOT NULL DEFAULT '',
   lop text NOT NULL DEFAULT '',
   class_id bigint REFERENCES public.classes(id) ON DELETE SET NULL,
   dob text NOT NULL DEFAULT '',
@@ -105,6 +139,7 @@ DECLARE
 BEGIN
   NEW.mssv := trim(NEW.mssv);
   NEW.name := regexp_replace(trim(NEW.name), '\s+', ' ', 'g');
+  NEW.normalized_name := public.normalize_vn_text(NEW.name);
   NEW.lop := trim(coalesce(NEW.lop, ''));
   NEW.dob := trim(coalesce(NEW.dob, ''));
 
@@ -415,8 +450,12 @@ $$;
 REVOKE ALL ON FUNCTION public.set_single_admin(text, text) FROM PUBLIC, anon, authenticated;
 
 -- ============================================================================
--- 5. BẬT ROW LEVEL SECURITY (RLS) & POLICIES
+-- 5. BẬT ROW LEVEL SECURITY (RLS) & POLICIES & CẤP QUYỀN BẢNG CHO AUTHENTICATED
 -- ============================================================================
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;
@@ -634,4 +673,14 @@ BEGIN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
     END IF;
   END LOOP;
+END $$;
+
+-- ============================================================================
+-- 8. TỰ ĐỘNG CẤP QUYỀN ADMIN NẾU TÀI KHOẢN admin@diemdanh.tkt ĐÃ TỒN TẠI
+-- ============================================================================
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM auth.users WHERE lower(email) = 'admin@diemdanh.tkt') THEN
+    PERFORM public.set_single_admin('admin@diemdanh.tkt', 'Phan Văn Thiệt');
+  END IF;
 END $$;

@@ -50,6 +50,11 @@
         </div>
 
         <div id="login-error" class="login-error"></div>
+        <div id="supabase-setup-notice" class="hidden" style="margin-bottom:12px; text-align:center;">
+          <button id="btn-open-supabase-setup" class="btn-excel btn-excel-secondary" type="button" style="font-size:12.5px; padding:6px 12px;">
+            ⚙️ Nhập SUPABASE_URL &amp; ANON_KEY để kết nối
+          </button>
+        </div>
 
         <button id="btn-login" class="btn-excel btn-excel-primary btn-full" type="button">
           ĐĂNG NHẬP VÀO BẢNG TÍNH
@@ -2281,6 +2286,57 @@
 
       // Khôi phục phiên đăng nhập Supabase khi tải lại trang
       window.addEventListener("DOMContentLoaded", async () => {
+        const setupNotice = document.getElementById("supabase-setup-notice");
+        const btnOpenSetup = document.getElementById("btn-open-supabase-setup");
+        if (setupNotice && (!window.isSupabaseConfigured || !window.isSupabaseConfigured())) {
+          setupNotice.classList.remove("hidden");
+          if (btnOpenSetup) {
+            btnOpenSetup.addEventListener("click", () => {
+              const cfg = window.DIEMDANH_SUPABASE_CONFIG || {};
+              openModal(
+                "⚙️ Cấu hình kết nối Supabase",
+                `
+                <div style="display:flex; flex-direction:column; gap:10px; font-size:13px;">
+                  <p style="color:var(--text-muted); margin:0;">
+                    Lấy tại <strong>Supabase Dashboard → Project Settings → API</strong>. Thông tin sẽ được lưu cục bộ trên trình duyệt này để kiểm thử (để chạy trên nhiều thiết bị/GitHub Pages, hãy dán vào file <code>supabase-config.js</code>).
+                  </p>
+                  <label style="font-weight:600;">Project URL (SUPABASE_URL)</label>
+                  <input id="cfg-sb-url" class="excel-input" type="text" value="${escapeHtml(cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR_PROJECT_ID") ? cfg.SUPABASE_URL : "")}" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+                  <label style="font-weight:600;">Anon / Public Key (SUPABASE_ANON_KEY)</label>
+                  <input id="cfg-sb-key" class="excel-input" type="text" value="${escapeHtml(cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY") ? cfg.SUPABASE_ANON_KEY : "")}" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+                  <div id="cfg-sb-msg" style="font-weight:600; color:var(--danger);"></div>
+                  <div class="toolbar-row" style="justify-content:flex-end; margin-top:4px;">
+                    <button id="cfg-sb-cancel" class="btn-excel btn-excel-secondary" type="button">Đóng</button>
+                    <button id="cfg-sb-save" class="btn-excel btn-excel-primary" type="button">💾 Lưu &amp; Tải lại</button>
+                  </div>
+                </div>
+                `
+              );
+              document.getElementById("cfg-sb-cancel").addEventListener("click", () => {
+                appModal.classList.add("hidden");
+              });
+              document.getElementById("cfg-sb-save").addEventListener("click", () => {
+                const url = document.getElementById("cfg-sb-url").value.trim().replace(/\/+$/, "");
+                const key = document.getElementById("cfg-sb-key").value.trim();
+                const msgEl = document.getElementById("cfg-sb-msg");
+                if (!url.startsWith("https://") || !key) {
+                  msgEl.textContent = "Vui lòng nhập đúng Project URL (https://xxxx.supabase.co) và Publishable/Anon Key.";
+                  return;
+                }
+                if (key.startsWith("sb_secret_")) {
+                  msgEl.textContent = "⚠️ KHÔNG được dùng Secret Key (sb_secret_...) ở frontend! Hãy dùng Publishable Key (sb_publishable_...) hoặc anon public key.";
+                  return;
+                }
+                localStorage.setItem(
+                  "dd_supabase_config_override_v1",
+                  JSON.stringify({ SUPABASE_URL: url, SUPABASE_ANON_KEY: key })
+                );
+                window.location.reload();
+              });
+            });
+          }
+        }
+
         try {
           const restored = await window.SupabaseService.restoreSession();
           if (restored) {

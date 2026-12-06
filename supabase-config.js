@@ -10,9 +10,9 @@
   "use strict";
 
   const DEFAULT_CONFIG = {
-    // Thay bằng Project URL và Anon Key trong Supabase Dashboard -> Project Settings -> API
-    SUPABASE_URL: "https://YOUR_PROJECT_ID.supabase.co",
-    SUPABASE_ANON_KEY: "YOUR_SUPABASE_ANON_KEY",
+    // Thay bằng Project URL và Publishable/Anon Key trong Supabase Dashboard -> Project Settings -> API
+    SUPABASE_URL: "https://mgcfuzkwnmadaevbzsow.supabase.co",
+    SUPABASE_ANON_KEY: "sb_publishable_Dd1vNOcm5qUi7aeTkpJa4Q_KMM3sosd",
 
     // Email của tài khoản Quản trị viên duy nhất đã tạo trong Supabase Auth
     ADMIN_EMAIL: "admin@diemdanh.tkt",
@@ -29,13 +29,27 @@
     ALLOWED_CERT_MIME_TYPES: ["image/jpeg", "image/png", "image/webp", "image/gif"]
   };
 
-  // Cho phép ghi đè cấu hình tạm thời qua localStorage (hữu ích khi kiểm thử nhiều môi trường)
+  // Chỉ dùng override từ localStorage khi file cấu hình mặc định chưa được điền
+  const isDefaultConfigured =
+    Boolean(DEFAULT_CONFIG.SUPABASE_URL) &&
+    Boolean(DEFAULT_CONFIG.SUPABASE_ANON_KEY) &&
+    DEFAULT_CONFIG.SUPABASE_URL.startsWith("https://") &&
+    !DEFAULT_CONFIG.SUPABASE_URL.includes("YOUR_PROJECT_ID") &&
+    !DEFAULT_CONFIG.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY") &&
+    !DEFAULT_CONFIG.SUPABASE_ANON_KEY.startsWith("sb_secret_");
+
   let overrides = {};
-  try {
-    const saved = localStorage.getItem("dd_supabase_config_override_v1");
-    if (saved) overrides = JSON.parse(saved);
-  } catch (e) {
-    overrides = {};
+  if (isDefaultConfigured) {
+    try {
+      localStorage.removeItem("dd_supabase_config_override_v1");
+    } catch (e) {}
+  } else {
+    try {
+      const saved = localStorage.getItem("dd_supabase_config_override_v1");
+      if (saved) overrides = JSON.parse(saved);
+    } catch (e) {
+      overrides = {};
+    }
   }
 
   window.DIEMDANH_SUPABASE_CONFIG = Object.assign({}, DEFAULT_CONFIG, overrides);
@@ -45,8 +59,10 @@
     return (
       Boolean(cfg.SUPABASE_URL) &&
       Boolean(cfg.SUPABASE_ANON_KEY) &&
+      cfg.SUPABASE_URL.startsWith("https://") &&
       !cfg.SUPABASE_URL.includes("YOUR_PROJECT_ID") &&
-      !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY")
+      !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY") &&
+      !cfg.SUPABASE_ANON_KEY.startsWith("sb_secret_")
     );
   };
 })();
