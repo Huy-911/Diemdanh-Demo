@@ -1,9 +1,9 @@
 /* === EXCEL-STYLE ATTENDANCE SYSTEM (diem_danh.css) === */
 :root {
-  --excel-green: #217346;
-  --excel-green-dark: #185c37;
-  --excel-green-light: #e6f4ea;
-  --excel-green-hover: #d3ebd9;
+  --excel-green: #0000FF;
+  --excel-green-dark: #0000CC;
+  --excel-green-light: #e8ebff;
+  --excel-green-hover: #d4daff;
   --excel-border: #d0d7de;
   --excel-grid: #e2e8f0;
   --excel-header-bg: #f3f4f6;
@@ -39,25 +39,173 @@ body {
   display: none !important;
 }
 
-/* === TRANG 1: ĐĂNG NHẬP GIỐNG EXCEL === */
+/* === ĐĂNG NHẬP === */
+@keyframes loginBgShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes loginWindowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .login-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #e6f4ea 0%, #f8fafc 55%, #e2e8f0 100%);
+  justify-content: space-between;
+  padding: 24px 16px 0;
+  background: linear-gradient(135deg, #e8ebff 0%, #f8fafc 45%, #dbe4ff 100%);
+  background-size: 200% 200%;
+  animation: loginBgShift 10s ease infinite;
+  overflow: hidden;
+}
+
+.login-bubbles-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+@keyframes bubbleFloat {
+  0% {
+    transform: translateY(0) translateX(0) scale(1);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-48vh) translateX(16px) scale(1.04);
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(-105vh) translateX(-14px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+.login-bubble {
+  position: absolute;
+  bottom: -90px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.92), rgba(147, 168, 255, 0.32) 60%, rgba(0, 0, 255, 0.16) 100%);
+  border: 1px solid rgba(0, 0, 255, 0.25);
+  box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.65), 0 4px 12px rgba(0, 0, 255, 0.08);
+  cursor: pointer;
+  animation-name: bubbleFloat;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.login-bubble.popping {
+  animation: none !important;
+  transform: scale(1.75);
+  opacity: 0;
+  transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+  pointer-events: none;
+}
+
+.bubble-spark {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(0, 0, 255, 0.55);
+  pointer-events: none;
+  transition: transform 0.35s ease-out, opacity 0.35s ease-out;
 }
 
 .login-window {
+  position: relative;
+  z-index: 2;
   width: 100%;
-  max-width: 460px;
+  max-width: 480px;
+  margin: auto 0;
   background: var(--surface);
   border: 1px solid var(--excel-border);
   border-radius: 8px;
   box-shadow: var(--shadow-md);
   overflow: hidden;
+  animation: loginWindowEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.titlebar-brand-text {
+  font-weight: 800;
+  font-size: 13.5px;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.brand-logo-img {
+  height: 54px;
+  width: auto;
+  max-width: 330px;
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 3px 8px;
+  object-fit: contain;
+  display: block;
+}
+
+.login-footer-bar {
+  position: relative;
+  z-index: 2;
+  width: calc(100% + 32px);
+  margin: 20px -16px 0;
+  background: #0000FF;
+  color: #ffffff;
+  padding: 10px 20px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12.5px;
+}
+
+.login-footer-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.login-contact-inline {
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.96;
+}
+
+.login-footer-bar a {
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.login-footer-bar a:hover {
+  opacity: 0.9;
+}
+
+.login-footer-version {
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .excel-titlebar {
@@ -263,8 +411,8 @@ body {
 .app-topbar {
   background: var(--excel-green);
   color: #ffffff;
-  height: 48px;
-  padding: 0 18px;
+  height: 72px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -413,7 +561,7 @@ body {
 .menu-item-btn.active {
   background: var(--excel-green-light);
   color: var(--excel-green-dark);
-  border-color: #a7d7b8;
+  border-color: #93a8ff;
   box-shadow: inset 3px 0 0 var(--excel-green);
 }
 
@@ -439,6 +587,158 @@ body {
   font-size: 12px;
   color: var(--text-muted);
   background: #e9eef5;
+}
+
+.sidebar-contact {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--excel-border);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.mobile-contact-pill {
+  display: none;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--excel-green);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mobile-contact-pill:hover {
+  text-decoration: underline;
+}
+
+.sidebar-contact a {
+  color: var(--excel-green);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.sidebar-contact a:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 841px) {
+  .app-shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+  .app-body {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    overflow: hidden;
+  }
+  .left-sidebar {
+    height: 100%;
+    overflow-y: auto;
+  }
+  .main-workspace {
+    overflow-y: auto;
+    min-height: 0;
+  }
+}
+
+.chat-bubble-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 82%;
+}
+
+.chat-bubble-row.me {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.chat-bubble-row.other {
+  align-self: flex-start;
+}
+
+.chat-bubble-row .chat-bubble {
+  max-width: 100%;
+}
+
+.chat-bubble-recalled {
+  font-style: italic;
+  opacity: 0.78;
+}
+
+.chat-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.chat-menu-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-menu-btn:hover {
+  background: #e5e7eb;
+  color: var(--text-main);
+}
+
+.chat-menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: 26px;
+  background: #ffffff;
+  border: 1px solid var(--excel-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
+  z-index: 20;
+  min-width: 145px;
+  padding: 4px;
+}
+
+.chat-menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.chat-menu-item:hover {
+  background: var(--danger-bg);
+}
+
+.bulk-table-scroll {
+  max-height: 275px;
+  overflow-y: auto;
+  border: 1px solid var(--excel-border);
+  border-radius: 4px;
+  background: #ffffff;
+  margin-bottom: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bulk-table-scroll .excel-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--excel-header-bg);
 }
 
 /* Main Content Area */
@@ -474,6 +774,37 @@ body {
   padding: 18px;
   margin-bottom: 18px;
   box-shadow: var(--shadow-sm);
+}
+
+.ocr-drop-zone {
+  border: 2px dashed var(--excel-green);
+  border-radius: 8px;
+  padding: 14px 16px;
+  text-align: center;
+  background: var(--excel-green-light);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.ocr-drop-zone:hover,
+.ocr-drop-zone.dragover {
+  background: var(--excel-green-hover);
+  border-color: var(--excel-green-dark);
+}
+
+.ocr-row-selected {
+  background: #e8ebff !important;
+}
+
+.ocr-table-thumb {
+  width: 64px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--excel-border);
+  cursor: zoom-in;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 /* === TRANG CHỦ: MENU TẮT & XIN CHÀO SINH VIÊN === */
@@ -902,6 +1233,37 @@ body {
 
 /* === RESPONSIVE === */
 @media (max-width: 840px) {
+  .app-topbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 8px 10px;
+    height: auto;
+    min-height: 64px;
+  }
+  .topbar-brand {
+    flex-shrink: 0;
+  }
+  .topbar-user {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 6px;
+    font-size: 12px;
+  }
+  #topbar-username {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-contact-pill {
+    display: inline-flex;
+    align-items: center;
+  }
+  .sidebar-footer {
+    display: none;
+  }
   .app-body {
     flex-direction: column;
   }
@@ -913,13 +1275,20 @@ body {
   .sidebar-menu {
     flex-direction: row;
     flex-wrap: wrap;
+    gap: 4px;
   }
   .menu-item-btn {
     width: auto;
   }
+  .main-workspace {
+    padding: 14px 12px;
+  }
   .support-layout {
     grid-template-columns: 1fr;
     height: auto;
+  }
+  .chat-box {
+    height: 420px;
   }
   .excel-form-row {
     grid-template-columns: 1fr;
@@ -927,5 +1296,52 @@ body {
   .excel-cell-label {
     border-right: none;
     border-bottom: 1px solid var(--excel-border);
+  }
+}
+
+@media (max-width: 600px) {
+  .brand-logo-img {
+    height: 42px;
+    max-width: 145px;
+  }
+  .titlebar-brand-text {
+    font-size: 11.5px;
+  }
+  .topbar-user {
+    gap: 5px;
+  }
+  .role-badge {
+    padding: 2px 6px;
+    font-size: 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  #topbar-username {
+    font-size: 12px;
+  }
+  .btn-logout {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .login-body {
+    padding: 20px 16px 18px;
+  }
+  .login-footer-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 10px 14px;
+    font-size: 12px;
+  }
+  .toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .toolbar-row .excel-input,
+  .toolbar-row .btn-excel {
+    width: 100%;
+    min-width: 0 !important;
+    margin-left: 0 !important;
   }
 }

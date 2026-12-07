@@ -450,12 +450,8 @@ $$;
 REVOKE ALL ON FUNCTION public.set_single_admin(text, text) FROM PUBLIC, anon, authenticated;
 
 -- ============================================================================
--- 5. BẬT ROW LEVEL SECURITY (RLS) & POLICIES & CẤP QUYỀN BẢNG CHO AUTHENTICATED
+-- 5. BẬT ROW LEVEL SECURITY (RLS) & POLICIES
 -- ============================================================================
-
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;

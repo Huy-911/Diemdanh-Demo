@@ -245,7 +245,13 @@
         });
 
         if (signUpErr) {
-          throw new Error("Không thể kích hoạt tài khoản sinh viên: " + signUpErr.message);
+          const msg = String(signUpErr.message || "");
+          if (/rate\s*limit/i.test(msg)) {
+            throw new Error(
+              "Không thể kích hoạt tài khoản sinh viên: Hệ thống Supabase đang bật xác nhận email nên bị giới hạn gửi email (email rate limit exceeded). Quản trị viên vui lòng vào Supabase Dashboard -> Authentication -> Providers -> Email và tắt 'Confirm email'."
+            );
+          }
+          throw new Error("Không thể kích hoạt tài khoản sinh viên: " + msg);
         }
         if (!signUpData?.session) {
           throw new Error(
@@ -992,6 +998,71 @@
     return data;
   }
 
+  async function sendBulkSupportMessages(mssvList, senderName, text, nowFull) {
+    const client = getClient();
+    const cleanMssvs = Array.from(
+      new Set((mssvList || []).map((m) => String(m || "").trim()).filter(Boolean))
+    );
+    if (cleanMssvs.length === 0) return 0;
+
+    const insertedRows = [];
+    for (let i = 0; i < cleanMssvs.length; i += BATCH_SIZE) {
+      const chunk = cleanMssvs.slice(i, i + BATCH_SIZE).map((mssv) => ({
+        mssv,
+        sender: "admin",
+        sender_name: senderName,
+        message_text: text,
+        sent_at_text: nowFull,
+        sender_user_id: currentSessionUser?.id || null
+      }));
+      const { data, error } = await client
+        .from("support_messages")
+        .insert(chunk)
+        .select("id, mssv, sender, sender_name, message_text, sent_at_text, created_at");
+
+      if (error) throw new Error("Lỗi gửi thông báo hàng loạt: " + error.message);
+      if (data) insertedRows.push(...data);
+    }
+
+    for (const row of insertedRows) {
+      if (!state.chats[row.mssv]) state.chats[row.mssv] = [];
+      if (!state.chats[row.mssv].some((m) => m.id === row.id)) {
+        state.chats[row.mssv].push({
+          id: row.id,
+          sender: row.sender,
+          senderName: row.sender_name,
+          text: row.message_text,
+          time: row.sent_at_text,
+          created_at: row.created_at
+        });
+      }
+    }
+    scheduleUiRefresh();
+    return insertedRows.length;
+  }
+
+  async function recallSupportMessage(messageId, mssv) {
+    const client = getClient();
+    const { data, error } = await client
+      .from("support_messages")
+      .update({ message_text: "Đã thu hồi" })
+      .eq("id", messageId)
+      .select("id, mssv, sender, sender_name, message_text, sent_at_text, created_at")
+      .single();
+
+    if (error) throw new Error("Lỗi thu hồi tin nhắn: " + error.message);
+
+    const targetMssv = mssv || data?.mssv;
+    if (targetMssv && state.chats[targetMssv]) {
+      const idx = state.chats[targetMssv].findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        state.chats[targetMssv][idx].text = "Đã thu hồi";
+      }
+    }
+    scheduleUiRefresh();
+    return data;
+  }
+
   async function logActivity(action, target, details) {
     try {
       if (!currentSessionUser) return;
@@ -1155,6 +1226,12 @@
     cleanupRealtime();
     if (!currentSessionUser) return;
 
+    const cfg = window.DIEMDANH_SUPABASE_CONFIG || {};
+    if (!cfg.ENABLE_REALTIME) {
+      setConnectionStatus("offline");
+      return;
+    }
+
     const client = getClient();
     const isStudent = currentSessionUser.role === "student";
     const stuFilter = isStudent ? `mssv=eq.${currentSessionUser.mssv}` : undefined;
@@ -1274,6 +1351,8 @@
     downloadCertificateFile,
     getCertSignedUrl,
     sendSupportMessage,
+    sendBulkSupportMessages,
+    recallSupportMessage,
     subscribeRealtime,
     cleanupRealtime
   };

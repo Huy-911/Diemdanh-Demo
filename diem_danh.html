@@ -18,15 +18,15 @@
 </head>
 <body>
 
-  <!-- ================= TRANG 1: ĐĂNG NHẬP ================= -->
+  <!-- ================= ĐĂNG NHẬP ================= -->
   <section id="page-login" class="login-page">
+    <div id="login-bubbles-bg" class="login-bubbles-bg" aria-hidden="true"></div>
     <div class="login-window">
       <div class="excel-titlebar">
         <div class="excel-titlebar-left">
-          <span class="excel-logo-box">X</span>
-          <span>PHẦN MỀM ĐIỂM DANH.xlsx — Đăng nhập</span>
+          <img src="hutech-tkt-logo.jpg" alt="HUTECH Trường Kỹ thuật HUTECH" class="brand-logo-img" />
+          <span class="titlebar-brand-text">TRƯỜNG KỸ THUẬT HUTECH</span>
         </div>
-        <span style="font-size:12px; opacity:0.85;">Trang 1</span>
       </div>
 
       <div class="login-body">
@@ -57,28 +57,35 @@
         </div>
 
         <button id="btn-login" class="btn-excel btn-excel-primary btn-full" type="button">
-          ĐĂNG NHẬP VÀO BẢNG TÍNH
+          ĐĂNG NHẬP
         </button>
 
         <div class="login-hint">
           <strong>Hướng dẫn:</strong><br />
-          • Sinh viên: Nhập đúng <em>Họ và tên</em> và <em>MSSV</em> được quản trị viên cấp.<br />
-          • Quản trị viên: Đăng nhập bằng tài khoản quản trị được phân quyền.
+          • Sinh viên nhập đúng <em>Họ và tên</em> và <em>MSSV</em> được quản trị viên cấp.<br />
+          • Sinh viên không có tài khoản thì hãy nhắn lên nhóm lớp để hỗ trợ.
         </div>
       </div>
     </div>
+
+    <footer class="login-footer-bar">
+      <div class="login-footer-left">
+        <div>
+          Xây dựng và phát triển bởi <a href="https://www.facebook.com/DoanHoiVktHUTECH" target="_blank" rel="noopener noreferrer">Đoàn - Hội Trường Kỹ Thuật HUTECH</a>, Trường Đại Học Công Nghệ TPHCM
+        </div>
+      </div>
+      <div class="login-footer-version">v1.0</div>
+    </footer>
   </section>
 
-  <!-- ================= TRANG 2: KHÔNG GIAN LÀM VIỆC EXCEL ================= -->
+  <!-- ================= KHÔNG GIAN LÀM VIỆC ================= -->
   <section id="page-app" class="app-shell hidden">
-    <!-- Thanh tiêu đề Excel -->
+    <!-- Thanh tiêu đề -->
     <header class="app-topbar">
       <div class="topbar-brand">
-        <span class="excel-logo-box">X</span>
-        <span>HỆ THỐNG ĐIỂM DANH &amp; TRA CỨU.xlsx</span>
+        <img src="hutech-tkt-logo.jpg" alt="HUTECH Trường Kỹ thuật HUTECH" class="brand-logo-img" />
       </div>
       <div class="topbar-user">
-        <span id="realtime-status-badge" class="role-badge" title="Trạng thái đồng bộ Realtime">⚪ Offline</span>
         <span id="topbar-role-badge" class="role-badge"></span>
         <span id="topbar-username" style="font-weight:600;"></span>
         <button id="btn-change-pass" class="btn-logout hidden" type="button" title="Đổi mật khẩu tài khoản">🔑 Đổi mật khẩu</button>
@@ -86,19 +93,22 @@
       </div>
     </header>
 
-    <!-- Thanh công thức Excel (Formula Bar) -->
+    <!-- Thanh TKT -->
     <div class="formula-bar">
-      <div id="cell-ref" class="cell-ref-box">A1</div>
-      <span class="fx-label">fx</span>
-      <div id="formula-text" class="formula-text">=TRANG_CHU("Xin chào")</div>
+      <div id="cell-ref" class="cell-ref-box">TKT</div>
+      <a href="tel:0868305877" class="mobile-contact-pill">Liên hệ: 0868 305 877</a>
     </div>
 
     <div class="app-body">
       <!-- MENU GÓC BÊN TRÁI -->
       <aside class="left-sidebar">
-        <div class="sidebar-section-title">Menu Chức Năng</div>
         <ul id="sidebar-menu" class="sidebar-menu"></ul>
         <div class="sidebar-footer">
+          <div class="sidebar-contact">
+            <strong>Thông tin liên hệ</strong><br />
+            <a href="tel:0868305877">0868 305 877</a><br />
+            <a href="mailto:bchdoanhoivkthutech@gmail.com">bchdoanhoivkthutech@gmail.com</a>
+          </div>
           <div>Tài khoản: <strong id="sidebar-user-name"></strong></div>
           <div id="sidebar-user-sub" style="margin-top:2px;"></div>
         </div>
@@ -239,6 +249,10 @@
           realtimeStatusBadge.title = "Mất kết nối mạng hoặc Realtime — sẽ tự đồng bộ lại khi có mạng";
         } else {
           realtimeStatusBadge.textContent = "⚪ Offline";
+          const rtEnabled = Boolean(window.DIEMDANH_SUPABASE_CONFIG?.ENABLE_REALTIME);
+          realtimeStatusBadge.title = rtEnabled
+            ? "Chưa kết nối đồng bộ Realtime"
+            : "Realtime đã tắt — dữ liệu tải trực tiếp từ Supabase";
         }
       }
 
@@ -273,6 +287,96 @@
         loginPassInput.type = loginPassInput.type === "password" ? "text" : "password";
       });
 
+      function playRelaxingLoginSound() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          if (ctx.state === "suspended") ctx.resume();
+
+          // Hợp âm thư giãn êm dịu nhẹ nhàng (C5 - E5 - G5 - B5 - D6)
+          const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+          const now = ctx.currentTime;
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+            const start = now + idx * 0.14;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(0.045, start + 0.25);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.8);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 2.9);
+          });
+          setTimeout(() => {
+            try { ctx.close(); } catch (e) {}
+          }, 4200);
+        } catch (e) {}
+      }
+
+      function initLoginBubbles() {
+        const container = document.getElementById("login-bubbles-bg");
+        if (!container) return;
+
+        function spawnBubble(initial) {
+          const b = document.createElement("div");
+          b.className = "login-bubble";
+          const size = 26 + Math.random() * 54;
+          const left = Math.random() * 94;
+          const duration = 9 + Math.random() * 10;
+          const delay = initial ? -(Math.random() * duration) : 0;
+
+          b.style.width = `${size}px`;
+          b.style.height = `${size}px`;
+          b.style.left = `${left}%`;
+          b.style.animationDuration = `${duration}s`;
+          b.style.animationDelay = `${delay}s`;
+
+          b.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (b.classList.contains("popping")) return;
+            const rect = b.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            b.classList.add("popping");
+
+            // Hiệu ứng tia nước nhỏ khi bong bóng nổ
+            for (let i = 0; i < 6; i++) {
+              const spark = document.createElement("div");
+              spark.className = "bubble-spark";
+              spark.style.left = `${cx}px`;
+              spark.style.top = `${cy}px`;
+              container.appendChild(spark);
+              const angle = (Math.PI * 2 * i) / 6;
+              const dist = 18 + Math.random() * 16;
+              requestAnimationFrame(() => {
+                spark.style.transform = `translate(${Math.cos(angle) * dist}px, ${Math.sin(angle) * dist}px) scale(0.2)`;
+                spark.style.opacity = "0";
+              });
+              setTimeout(() => spark.remove(), 380);
+            }
+
+            setTimeout(() => {
+              b.remove();
+              spawnBubble(false);
+            }, 240);
+          });
+
+          container.appendChild(b);
+        }
+
+        for (let i = 0; i < 16; i++) {
+          spawnBubble(true);
+        }
+      }
+
+      initLoginBubbles();
+
       async function handleLogin() {
         const rawName = loginNameInput.value.trim().replace(/\s+/g, " ");
         const rawPass = loginPassInput.value.trim();
@@ -295,6 +399,7 @@
 
         try {
           currentUser = await window.SupabaseService.loginWithForm(rawName, rawPass);
+          playRelaxingLoginSound();
           await enterApp();
         } catch (err) {
           loginError.textContent = err.message || "Đăng nhập thất bại!";
@@ -392,7 +497,11 @@
           currentUser.role === "admin" ? "Quyền: Toàn hệ thống" : `MSSV: ${currentUser.mssv}`;
 
         if (btnChangePass) {
-          btnChangePass.classList.remove("hidden");
+          if (currentUser.role === "admin") {
+            btnChangePass.classList.remove("hidden");
+          } else {
+            btnChangePass.classList.add("hidden");
+          }
         }
 
         activeTab = "home";
@@ -400,8 +509,14 @@
         renderSidebarMenu();
         renderActiveTab();
 
+        window.SupabaseService.setCallbacks({
+          onDataChange: refreshCurrentViewPreservingFocus,
+          onConnectionChange: updateRealtimeBadge
+        });
+
         try {
           await window.SupabaseService.syncAllData();
+          refreshCurrentViewPreservingFocus();
           window.SupabaseService.subscribeRealtime({
             onDataChange: refreshCurrentViewPreservingFocus,
             onConnectionChange: updateRealtimeBadge
@@ -466,11 +581,20 @@
         showStudentCerts = false;
         renderSidebarMenu();
         renderActiveTab();
+        if (
+          !window.DIEMDANH_SUPABASE_CONFIG?.ENABLE_REALTIME &&
+          currentUser?.role === "student" &&
+          (tabId === "lookup" || tabId === "support")
+        ) {
+          window.SupabaseService.syncAllData().catch((err) => {
+            console.warn("Student tab sync warning:", err);
+          });
+        }
       }
 
-      function updateFormulaBar(cellRef, formula) {
-        document.getElementById("cell-ref").textContent = cellRef;
-        document.getElementById("formula-text").textContent = formula;
+      function updateFormulaBar() {
+        const refEl = document.getElementById("cell-ref");
+        if (refEl) refEl.textContent = "TKT";
       }
 
       function renderActiveTab() {
@@ -588,20 +712,17 @@
         ws.innerHTML = `
           <div class="panel-header">
             <h2 class="panel-title">✅ Điểm Danh Sinh Viên (${checkedCount}/${students.length})</h2>
-            <div class="toolbar-row">
+            <div class="toolbar-row" style="width:100%;">
               <label class="btn-excel btn-excel-primary" for="upload-attendance-file" style="cursor:pointer;">
                 📤 Upload danh sách điểm danh mới
               </label>
               <input id="upload-attendance-file" type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
-              ${
-                isCustomList
-                  ? `<button id="btn-restore-default-list" class="btn-excel btn-excel-secondary" type="button">↩ Dùng danh sách mặc định</button>`
-                  : ""
-              }
-              <input id="archive-filename-input" class="excel-input" style="min-width:190px;" type="text" value="${escapeHtml(attendanceArchiveName)}" placeholder="Đặt tên file lưu bản sao..." title="Tên file sẽ xuất khi Reset & Lưu bản sao" />
-              <button id="btn-reset-attendance" class="btn-excel btn-excel-warning" type="button">
-                🔄 Reset &amp; Lưu bản sao
-              </button>
+              <div style="margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <input id="archive-filename-input" class="excel-input" style="min-width:190px;" type="text" value="${escapeHtml(attendanceArchiveName)}" placeholder="Đặt tên file lưu bản sao..." title="Tên file sẽ xuất khi Reset & Lưu bản sao" />
+                <button id="btn-reset-attendance" class="btn-excel btn-excel-warning" type="button">
+                  🔄 Reset &amp; Lưu bản sao
+                </button>
+              </div>
             </div>
           </div>
 
@@ -694,7 +815,6 @@
         const searchInput = document.getElementById("attendance-search-input");
         const btnReset = document.getElementById("btn-reset-attendance");
         const uploadAttFile = document.getElementById("upload-attendance-file");
-        const btnRestoreDefault = document.getElementById("btn-restore-default-list");
         const chkScanner = document.getElementById("chk-scanner-autofocus");
 
         chkScanner.addEventListener("change", (e) => {
@@ -734,25 +854,6 @@
               lastCheckinBanner = {
                 type: "error",
                 html: `<span>❌ Lỗi cập nhật danh sách: ${escapeHtml(err.message)}</span>`
-              };
-              renderAdminAttendance(ws);
-            }
-          });
-        }
-
-        if (btnRestoreDefault) {
-          btnRestoreDefault.addEventListener("click", async () => {
-            try {
-              await window.SupabaseService.restoreDefaultAttendanceList();
-              lastCheckinBanner = {
-                type: "info",
-                html: `<span>↩ Đã quay lại sử dụng danh sách sinh viên mặc định của hệ thống.</span>`
-              };
-              renderAdminAttendance(ws);
-            } catch (err) {
-              lastCheckinBanner = {
-                type: "error",
-                html: `<span>❌ Lỗi: ${escapeHtml(err.message)}</span>`
               };
               renderAdminAttendance(ws);
             }
@@ -822,26 +923,55 @@
           });
         }
 
-        btnReset.addEventListener("click", async () => {
+        btnReset.addEventListener("click", () => {
           const now = formatDateTimeNow();
           const rawCustomName = (attendanceArchiveName || "").trim() || "Điểm danh";
           const cleanBaseName = rawCustomName.replace(/[\\/:*?"<>|]/g, "_").replace(/\.csv$/i, "");
           const finalFileName = `${cleanBaseName}.csv`;
 
-          try {
-            await window.SupabaseService.resetAndSaveArchive(finalFileName, now);
-            lastCheckinBanner = {
-              type: "info",
-              html: `<span>💾 Đã lưu bản sao <strong>${escapeHtml(finalFileName)}</strong> (${now.full}) vào mục Lưu trữ và tải lại danh sách điểm danh mới!</span>`
-            };
-          } catch (err) {
-            lastCheckinBanner = {
-              type: "error",
-              html: `<span>❌ Lỗi lưu bản sao: ${escapeHtml(err.message)}</span>`
-            };
-          }
-          renderAdminAttendance(ws);
-          if (scannerAutoFocus) document.getElementById("checkin-mssv-input")?.focus();
+          openModal(
+            "🔄 Xác nhận Reset & Lưu bản sao",
+            `
+              <div style="text-align:center; padding:8px 4px;">
+                <p style="font-size:14.5px; margin-bottom:10px;">
+                  Bạn có chắc chắn muốn <strong>Reset &amp; Lưu bản sao</strong> phiên điểm danh hiện tại?
+                </p>
+                <p style="font-size:13px; color:var(--text-muted); margin-bottom:18px;">
+                  Tên bản sao: <strong>${escapeHtml(finalFileName)}</strong> • Đã điểm danh: <strong>${checkedCount}/${students.length}</strong> sinh viên.
+                </p>
+                <div style="display:flex; justify-content:center; gap:12px;">
+                  <button id="modal-confirm-reset" type="button" class="btn-excel btn-excel-primary">Xác nhận</button>
+                  <button id="modal-cancel-reset" type="button" class="btn-excel btn-excel-secondary">Không</button>
+                </div>
+              </div>
+            `
+          );
+
+          document.getElementById("modal-cancel-reset").addEventListener("click", () => {
+            appModal.classList.add("hidden");
+          });
+
+          document.getElementById("modal-confirm-reset").addEventListener("click", async () => {
+            const confirmBtn = document.getElementById("modal-confirm-reset");
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = "Đang xử lý...";
+            try {
+              await window.SupabaseService.resetAndSaveArchive(finalFileName, now);
+              appModal.classList.add("hidden");
+              lastCheckinBanner = {
+                type: "info",
+                html: `<span>💾 Đã lưu bản sao <strong>${escapeHtml(finalFileName)}</strong> (${now.full}) vào mục Lưu trữ và tải lại danh sách điểm danh mới!</span>`
+              };
+            } catch (err) {
+              appModal.classList.add("hidden");
+              lastCheckinBanner = {
+                type: "error",
+                html: `<span>❌ Lỗi lưu bản sao: ${escapeHtml(err.message)}</span>`
+              };
+            }
+            renderAdminAttendance(ws);
+            if (scannerAutoFocus) document.getElementById("checkin-mssv-input")?.focus();
+          });
         });
       }
 
@@ -1079,29 +1209,7 @@
 
         ws.innerHTML = `
           <div class="panel-header">
-            <div class="toolbar-row">
-              <button id="btn-toggle-lookup-delete" class="btn-excel ${lookupDeleteMode ? "btn-excel-danger" : "btn-excel-secondary"}" type="button" title="Xóa từng tài khoản hoặc xóa tất cả" ${students.length === 0 ? "disabled" : ""}>
-                🗑️ ${lookupDeleteMode ? "Đang chọn xóa" : "Xóa"}
-              </button>
-              <h2 class="panel-title">🔍 Tra Cứu Thông Tin &amp; Upload Giấy Chứng Nhận (${students.length})</h2>
-            </div>
-            ${
-              lookupDeleteMode
-                ? `
-              <div class="toolbar-row">
-                <button id="btn-confirm-lookup-delete" class="btn-excel btn-excel-danger" type="button" ${selectedLookupMssvs.size === 0 ? "disabled" : ""}>
-                  ✔ Xác nhận xóa (${selectedLookupMssvs.size})
-                </button>
-                <button id="btn-delete-all-accounts" class="btn-excel btn-excel-danger" type="button" ${students.length === 0 ? "disabled" : ""}>
-                  🗑️ Xóa tất cả (${students.length})
-                </button>
-                <button id="btn-cancel-lookup-delete" class="btn-excel btn-excel-secondary" type="button">
-                  Hủy
-                </button>
-              </div>
-            `
-                : ""
-            }
+            <h2 class="panel-title">🔍 Tra Cứu Thông Tin &amp; Upload Giấy Chứng Nhận (${students.length})</h2>
           </div>
 
           <div class="excel-card">
@@ -1628,9 +1736,22 @@
       }
 
       // === 5. TẠO TÀI KHOẢN LƯU TRỮ (ADMIN UPLOAD FILE HỌ TÊN & MSSV) ===
+      let accountSearchFilter = "";
+      const selectedAccountMssvs = new Set();
+
       function renderAdminAccounts(ws) {
-        updateFormulaBar("E5", `=TAO_TAI_KHOAN(UPLOAD_FILE_HO_TEN_MSSV)`);
+        updateFormulaBar();
         const students = getStudents();
+        const aq = normalizeText(accountSearchFilter);
+        const filteredStudents = students.filter((s) => {
+          if (!aq) return true;
+          return (
+            normalizeText(s.name).includes(aq) ||
+            normalizeText(s.mssv).includes(aq) ||
+            normalizeText(s.lop).includes(aq)
+          );
+        });
+        const displayStudents = filteredStudents.slice(0, 150);
 
         ws.innerHTML = `
           <div class="panel-header">
@@ -1642,12 +1763,10 @@
               1. Upload file danh sách (Excel .xlsx/.xls hoặc .csv) có cột <strong>Họ và tên</strong> và <strong>MSSV</strong>
             </h3>
             <p style="font-size:13px; color:var(--text-muted); margin-bottom:10px;">
-              Sau khi tải lên, sinh viên có thể dùng link trang này để đăng nhập ở Trang 1 bằng Họ và tên + MSSV để tra cứu &amp; xem giấy chứng nhận.
+              Sau khi tải lên, sinh viên có thể đăng nhập bằng Họ và tên + MSSV để tra cứu &amp; xem giấy chứng nhận.
             </p>
             <div class="toolbar-row">
               <input id="upload-accounts-file" type="file" accept=".xlsx,.xls,.csv,.txt" class="excel-input" />
-              <button id="btn-copy-link" class="btn-excel btn-excel-secondary" type="button">🔗 Sao chép link cho sinh viên</button>
-              <button id="btn-open-migration" class="btn-excel btn-excel-warning" type="button">🔄 Sao lưu &amp; Migration dữ liệu cũ</button>
             </div>
             <div id="upload-accounts-status" style="margin-top:10px; font-size:13px; font-weight:600;"></div>
           </div>
@@ -1664,42 +1783,67 @@
             </div>
           </div>
 
+          <div class="excel-card">
+            <h3 style="font-size:15px; color:var(--excel-green-dark); margin-bottom:8px;">
+              3. Tra cứu tài khoản để chỉnh sửa &amp; Xóa tài khoản
+            </h3>
+            <div class="toolbar-row">
+              <input id="acc-search-input" class="excel-input" style="flex:1; min-width:220px;" type="text" value="${escapeHtml(accountSearchFilter)}" placeholder="🔍 Tìm theo Họ tên, MSSV hoặc Lớp để chỉnh sửa / xóa..." />
+              <button id="btn-delete-selected-acc" class="btn-excel btn-excel-danger" type="button" ${selectedAccountMssvs.size === 0 ? "disabled" : ""}>
+                🗑️ Xóa tài khoản đã chọn (${selectedAccountMssvs.size})
+              </button>
+            </div>
+          </div>
+
           <div class="excel-table-wrap">
             <table class="excel-table">
               <thead>
                 <tr class="col-letters">
+                  <th><input id="chk-all-acc" type="checkbox" title="Chọn tất cả đang hiển thị" /></th>
                   <th></th>
                   <th>A</th>
                   <th>B</th>
                   <th>C</th>
+                  <th>D</th>
                 </tr>
                 <tr class="col-headers">
-                  <th>#</th>
+                  <th>Chọn</th>
+                  <th>STT</th>
                   <th>Họ và tên</th>
                   <th>Mật khẩu (MSSV)</th>
                   <th>Lớp</th>
+                  <th>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
-                ${students
-                  .slice(0, 150)
-                  .map(
-                    (s, i) => `
-                  <tr>
-                    <td class="row-num-cell">${i + 1}</td>
-                    <td>${escapeHtml(s.name)}</td>
-                    <td><strong>${escapeHtml(s.mssv)}</strong></td>
-                    <td>${escapeHtml(s.lop || "-")}</td>
-                  </tr>
-                `
-                  )
-                  .join("")}
+                ${
+                  displayStudents.length === 0
+                    ? `<tr><td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);">Không tìm thấy tài khoản phù hợp.</td></tr>`
+                    : displayStudents
+                        .map(
+                          (s, i) => `
+                        <tr>
+                          <td style="text-align:center;">
+                            <input type="checkbox" class="chk-acc-row" data-mssv="${escapeHtml(s.mssv)}" ${selectedAccountMssvs.has(s.mssv) ? "checked" : ""} />
+                          </td>
+                          <td class="row-num-cell">${i + 1}</td>
+                          <td>${escapeHtml(s.name)}</td>
+                          <td><strong>${escapeHtml(s.mssv)}</strong></td>
+                          <td>${escapeHtml(s.lop || "-")}</td>
+                          <td style="white-space:nowrap;">
+                            <button type="button" class="btn-excel btn-excel-secondary btn-edit-acc" data-mssv="${escapeHtml(s.mssv)}" style="padding:4px 10px; font-size:12px;">✏️ Sửa</button>
+                          </td>
+                        </tr>
+                      `
+                        )
+                        .join("")
+                }
               </tbody>
             </table>
           </div>
           ${
-            students.length > 150
-              ? `<p style="margin-top:8px; font-size:12px; color:var(--text-muted);">Đang hiển thị 150/${students.length} tài khoản đầu tiên.</p>`
+            filteredStudents.length > 150
+              ? `<p style="margin-top:8px; font-size:12px; color:var(--text-muted);">Đang hiển thị 150/${filteredStudents.length} tài khoản phù hợp (hãy nhập từ khóa vào ô tra cứu để lọc chính xác).</p>`
               : ""
           }
         `;
@@ -1761,19 +1905,175 @@
           }
         });
 
-        document.getElementById("btn-copy-link").addEventListener("click", () => {
-          const url = window.location.href;
-          if (navigator.clipboard) {
-            navigator.clipboard.writeText(url);
-          }
-          statusEl.style.color = "var(--info)";
-          statusEl.textContent = `🔗 Link truy cập cho sinh viên: ${url}`;
+        const accSearchInp = document.getElementById("acc-search-input");
+        if (accSearchInp) {
+          accSearchInp.addEventListener("input", (e) => {
+            accountSearchFilter = e.target.value;
+            renderAdminAccounts(ws);
+            const reInp = document.getElementById("acc-search-input");
+            if (reInp) {
+              reInp.focus();
+              reInp.setSelectionRange(reInp.value.length, reInp.value.length);
+            }
+          });
+        }
+
+        const chkAllAcc = document.getElementById("chk-all-acc");
+        if (chkAllAcc) {
+          chkAllAcc.checked =
+            displayStudents.length > 0 && displayStudents.every((s) => selectedAccountMssvs.has(s.mssv));
+          chkAllAcc.addEventListener("change", (e) => {
+            displayStudents.forEach((s) => {
+              if (e.target.checked) selectedAccountMssvs.add(s.mssv);
+              else selectedAccountMssvs.delete(s.mssv);
+            });
+            renderAdminAccounts(ws);
+          });
+        }
+
+        ws.querySelectorAll(".chk-acc-row").forEach((chk) => {
+          chk.addEventListener("change", (e) => {
+            const m = e.target.dataset.mssv;
+            if (e.target.checked) selectedAccountMssvs.add(m);
+            else selectedAccountMssvs.delete(m);
+            renderAdminAccounts(ws);
+          });
         });
 
-        const btnOpenMig = document.getElementById("btn-open-migration");
-        if (btnOpenMig) {
-          btnOpenMig.addEventListener("click", openMigrationModal);
+        const btnDelSelected = document.getElementById("btn-delete-selected-acc");
+        if (btnDelSelected) {
+          btnDelSelected.addEventListener("click", () => {
+            const list = Array.from(selectedAccountMssvs);
+            if (list.length === 0) return;
+            openModal(
+              "🗑️ Xác nhận xóa tài khoản",
+              `
+                <div style="text-align:center; padding:8px 4px;">
+                  <p style="font-size:14.5px; margin-bottom:16px;">
+                    Bạn có chắc muốn xóa <strong>${list.length}</strong> tài khoản sinh viên đã chọn?
+                  </p>
+                  <div style="display:flex; justify-content:center; gap:12px;">
+                    <button id="modal-confirm-del-acc" type="button" class="btn-excel btn-excel-danger">Xác nhận</button>
+                    <button id="modal-cancel-del-acc" type="button" class="btn-excel btn-excel-secondary">Không</button>
+                  </div>
+                </div>
+              `
+            );
+            document.getElementById("modal-cancel-del-acc").addEventListener("click", () => {
+              appModal.classList.add("hidden");
+            });
+            document.getElementById("modal-confirm-del-acc").addEventListener("click", async () => {
+              const btn = document.getElementById("modal-confirm-del-acc");
+              btn.disabled = true;
+              btn.textContent = "Đang xóa...";
+              try {
+                await window.SupabaseService.deleteStudentsByMssvs(list);
+                selectedAccountMssvs.clear();
+                appModal.classList.add("hidden");
+                renderAdminAccounts(ws);
+              } catch (err) {
+                alert("Lỗi xóa tài khoản: " + err.message);
+                appModal.classList.add("hidden");
+              }
+            });
+          });
         }
+
+        ws.querySelectorAll(".btn-edit-acc").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mssv = btn.dataset.mssv;
+            const stu = students.find((s) => s.mssv === mssv);
+            if (!stu) return;
+            openModal(
+              `✏️ Chỉnh sửa tài khoản (${escapeHtml(stu.mssv)})`,
+              `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">MSSV (không đổi)</label>
+                    <input class="excel-input" style="width:100%; background:#f3f4f6;" type="text" value="${escapeHtml(stu.mssv)}" disabled />
+                  </div>
+                  <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Họ và tên</label>
+                    <input id="edit-acc-name" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(stu.name)}" />
+                  </div>
+                  <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Lớp</label>
+                    <input id="edit-acc-lop" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(stu.lop || "")}" />
+                  </div>
+                  <div id="edit-acc-msg" style="font-size:13px; font-weight:600;"></div>
+                  <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+                    <button id="modal-cancel-edit-acc" type="button" class="btn-excel btn-excel-secondary">Hủy</button>
+                    <button id="modal-save-edit-acc" type="button" class="btn-excel btn-excel-primary">💾 Lưu thay đổi</button>
+                  </div>
+                </div>
+              `
+            );
+            document.getElementById("modal-cancel-edit-acc").addEventListener("click", () => {
+              appModal.classList.add("hidden");
+            });
+            document.getElementById("modal-save-edit-acc").addEventListener("click", async () => {
+              const newName = document.getElementById("edit-acc-name").value.trim();
+              const newLop = document.getElementById("edit-acc-lop").value.trim();
+              const msgEl = document.getElementById("edit-acc-msg");
+              if (!newName) {
+                msgEl.style.color = "var(--danger)";
+                msgEl.textContent = "Họ và tên không được để trống.";
+                return;
+              }
+              try {
+                await window.SupabaseService.updateStudent(stu.mssv, {
+                  name: newName,
+                  lop: newLop,
+                  dob: stu.dob || ""
+                });
+                appModal.classList.add("hidden");
+                renderAdminAccounts(ws);
+              } catch (err) {
+                msgEl.style.color = "var(--danger)";
+                msgEl.textContent = "❌ " + err.message;
+              }
+            });
+          });
+        });
+
+        ws.querySelectorAll(".btn-del-acc").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mssv = btn.dataset.mssv;
+            const stu = students.find((s) => s.mssv === mssv);
+            if (!stu) return;
+            openModal(
+              "🗑️ Xác nhận xóa tài khoản",
+              `
+                <div style="text-align:center; padding:8px 4px;">
+                  <p style="font-size:14.5px; margin-bottom:16px;">
+                    Bạn có chắc muốn xóa tài khoản <strong>${escapeHtml(stu.name)}</strong> (${escapeHtml(stu.mssv)})?
+                  </p>
+                  <div style="display:flex; justify-content:center; gap:12px;">
+                    <button id="modal-confirm-del-one" type="button" class="btn-excel btn-excel-danger">Xác nhận</button>
+                    <button id="modal-cancel-del-one" type="button" class="btn-excel btn-excel-secondary">Không</button>
+                  </div>
+                </div>
+              `
+            );
+            document.getElementById("modal-cancel-del-one").addEventListener("click", () => {
+              appModal.classList.add("hidden");
+            });
+            document.getElementById("modal-confirm-del-one").addEventListener("click", async () => {
+              const cBtn = document.getElementById("modal-confirm-del-one");
+              cBtn.disabled = true;
+              cBtn.textContent = "Đang xóa...";
+              try {
+                await window.SupabaseService.deleteStudentsByMssvs([mssv]);
+                selectedAccountMssvs.delete(mssv);
+                appModal.classList.add("hidden");
+                renderAdminAccounts(ws);
+              } catch (err) {
+                alert("Lỗi xóa tài khoản: " + err.message);
+                appModal.classList.add("hidden");
+              }
+            });
+          });
+        });
       }
 
       async function parseStudentListFile(file) {
@@ -1841,9 +2141,12 @@
 
       // === 6. HỖ TRỢ (ADMIN) ===
       let supportSearchFilter = "";
+      let bulkNotifyFilter = "";
+      let bulkNotifyDraft = "";
+      const bulkSelectedMssvs = new Set();
 
       function renderAdminSupport(ws) {
-        updateFormulaBar("F6", `=HO_TRO("Tìm kiếm & trả lời tin nhắn sinh viên")`);
+        updateFormulaBar();
         const chats = getChats();
         const students = getStudents();
         const allThreadKeys = Object.keys(chats).filter((k) => chats[k] && chats[k].length > 0);
@@ -1866,6 +2169,7 @@
         ws.innerHTML = `
           <div class="panel-header">
             <h2 class="panel-title">💬 Hỗ Trợ Sinh Viên</h2>
+            <button id="btn-open-bulk-notify" type="button" class="btn-excel btn-excel-primary">📢 Gửi nhanh thông báo</button>
           </div>
 
           <div class="support-layout">
@@ -1909,14 +2213,30 @@
                   activeMsgs.length === 0
                     ? `<p style="color:var(--text-muted); font-size:13px;">Chưa có nội dung hội thoại.</p>`
                     : activeMsgs
-                        .map(
-                          (m) => `
-                        <div class="chat-bubble ${m.sender === "admin" ? "me" : "other"}">
-                          <div>${escapeHtml(m.text)}</div>
-                          <div class="chat-meta">${escapeHtml(m.senderName)} • ${escapeHtml(m.time)}</div>
-                        </div>
-                      `
-                        )
+                        .map((m) => {
+                          const isAdminMsg = m.sender === "admin";
+                          const isRecalled = m.text === "Đã thu hồi";
+                          return `
+                            <div class="chat-bubble-row ${isAdminMsg ? "me" : "other"}">
+                              <div class="chat-bubble ${isAdminMsg ? "me" : "other"} ${isRecalled ? "chat-bubble-recalled" : ""}">
+                                <div>${escapeHtml(m.text)}</div>
+                                <div class="chat-meta">${escapeHtml(m.senderName)} • ${escapeHtml(m.time)}</div>
+                              </div>
+                              ${
+                                isAdminMsg && !isRecalled
+                                  ? `
+                                <div class="chat-menu-wrap">
+                                  <button type="button" class="chat-menu-btn" title="Tùy chọn tin nhắn">⋮</button>
+                                  <div class="chat-menu-dropdown hidden">
+                                    <button type="button" class="chat-menu-item btn-recall-msg" data-id="${escapeHtml(m.id)}">Thu hồi tin nhắn</button>
+                                  </div>
+                                </div>
+                              `
+                                  : ""
+                              }
+                            </div>
+                          `;
+                        })
                         .join("")
                 }
               </div>
@@ -1978,6 +2298,201 @@
             if (e.key === "Enter") sendReply();
           });
         }
+
+        ws.querySelectorAll(".chat-menu-btn").forEach((menuBtn) => {
+          menuBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const dropdown = menuBtn.nextElementSibling;
+            const wasHidden = dropdown.classList.contains("hidden");
+            ws.querySelectorAll(".chat-menu-dropdown").forEach((d) => d.classList.add("hidden"));
+            if (wasHidden) dropdown.classList.remove("hidden");
+          });
+        });
+
+        ws.querySelectorAll(".btn-recall-msg").forEach((recallBtn) => {
+          recallBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const msgId = recallBtn.dataset.id;
+            recallBtn.disabled = true;
+            recallBtn.textContent = "Đang thu hồi...";
+            try {
+              await window.SupabaseService.recallSupportMessage(msgId, selectedChatMssv);
+              renderAdminSupport(ws);
+            } catch (err) {
+              alert("Lỗi thu hồi tin nhắn: " + err.message);
+              renderAdminSupport(ws);
+            }
+          });
+        });
+
+        const btnOpenBulk = document.getElementById("btn-open-bulk-notify");
+        if (btnOpenBulk) {
+          btnOpenBulk.addEventListener("click", () => {
+            openBulkNotifyModal(ws);
+          });
+        }
+      }
+
+      function openBulkNotifyModal(ws) {
+        const students = getStudents();
+
+        function renderBulkModalContent() {
+          const bq = normalizeText(bulkNotifyFilter);
+          const filtered = students.filter((s) => {
+            if (!bq) return true;
+            return (
+              normalizeText(s.name).includes(bq) ||
+              normalizeText(s.mssv).includes(bq) ||
+              normalizeText(s.lop).includes(bq)
+            );
+          });
+
+          openModal(
+            "📢 Gửi nhanh thông báo",
+            `
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div class="toolbar-row">
+                  <input id="modal-bulk-search" class="excel-input" style="flex:1; min-width:200px;" type="text" value="${escapeHtml(bulkNotifyFilter)}" placeholder="🔍 Tìm theo Tên, MSSV hoặc Lớp..." />
+                  <button id="modal-bulk-select-all" type="button" class="btn-excel btn-excel-secondary" style="padding:6px 10px; font-size:12px;">✓ Chọn lọc (${filtered.length})</button>
+                  <button id="modal-bulk-clear" type="button" class="btn-excel btn-excel-secondary" style="padding:6px 10px; font-size:12px;">Bỏ chọn (${bulkSelectedMssvs.size})</button>
+                </div>
+
+                <div class="bulk-table-scroll">
+                  <table class="excel-table">
+                    <thead>
+                      <tr class="col-headers">
+                        <th style="width:52px; text-align:center;">STT</th>
+                        <th>MSSV</th>
+                        <th>Họ và tên</th>
+                        <th>Lớp</th>
+                        <th style="width:62px; text-align:center;">Chọn</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${
+                        filtered.length === 0
+                          ? `<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Không tìm thấy sinh viên phù hợp.</td></tr>`
+                          : filtered
+                              .slice(0, 200)
+                              .map(
+                                (s, idx) => `
+                              <tr>
+                                <td class="row-num-cell">${idx + 1}</td>
+                                <td><strong>${escapeHtml(s.mssv)}</strong></td>
+                                <td>${escapeHtml(s.name)}</td>
+                                <td>${escapeHtml(s.lop || "-")}</td>
+                                <td style="text-align:center;">
+                                  <input type="checkbox" class="chk-modal-bulk-stu" data-mssv="${escapeHtml(s.mssv)}" ${bulkSelectedMssvs.has(s.mssv) ? "checked" : ""} />
+                                </td>
+                              </tr>
+                            `
+                              )
+                              .join("")
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                ${
+                  filtered.length > 200
+                    ? `<div style="font-size:11.5px; color:var(--text-muted);">Đang hiển thị 200/${filtered.length} sinh viên đầu tiên. Hãy nhập từ khóa để lọc chính xác.</div>`
+                    : ""
+                }
+
+                <div class="toolbar-row">
+                  <input id="modal-bulk-text" class="excel-input" style="flex:1; min-width:220px;" type="text" value="${escapeHtml(bulkNotifyDraft)}" placeholder="Nhập nội dung thông báo gửi đến các tài khoản đã chọn..." />
+                  <button id="modal-bulk-send" type="button" class="btn-excel btn-excel-primary" ${bulkSelectedMssvs.size === 0 ? "disabled" : ""}>
+                    📢 Gửi thông báo (${bulkSelectedMssvs.size})
+                  </button>
+                </div>
+                <div id="modal-bulk-status" style="font-size:13px; font-weight:600;"></div>
+              </div>
+            `
+          );
+
+          const searchInp = document.getElementById("modal-bulk-search");
+          if (searchInp) {
+            searchInp.addEventListener("input", (e) => {
+              bulkNotifyFilter = e.target.value;
+              renderBulkModalContent();
+              const reInp = document.getElementById("modal-bulk-search");
+              if (reInp) {
+                reInp.focus();
+                reInp.setSelectionRange(reInp.value.length, reInp.value.length);
+              }
+            });
+          }
+
+          const textInp = document.getElementById("modal-bulk-text");
+          if (textInp) {
+            textInp.addEventListener("input", (e) => {
+              bulkNotifyDraft = e.target.value;
+            });
+          }
+
+          modalContent.querySelectorAll(".chk-modal-bulk-stu").forEach((chk) => {
+            chk.addEventListener("change", (e) => {
+              const m = e.target.dataset.mssv;
+              if (e.target.checked) bulkSelectedMssvs.add(m);
+              else bulkSelectedMssvs.delete(m);
+              renderBulkModalContent();
+            });
+          });
+
+          document.getElementById("modal-bulk-select-all")?.addEventListener("click", () => {
+            filtered.forEach((s) => bulkSelectedMssvs.add(s.mssv));
+            renderBulkModalContent();
+          });
+
+          document.getElementById("modal-bulk-clear")?.addEventListener("click", () => {
+            bulkSelectedMssvs.clear();
+            renderBulkModalContent();
+          });
+
+          const sendBtn = document.getElementById("modal-bulk-send");
+          sendBtn?.addEventListener("click", async () => {
+            const text = (document.getElementById("modal-bulk-text")?.value || "").trim();
+            const statusEl = document.getElementById("modal-bulk-status");
+            if (!text) {
+              statusEl.style.color = "var(--danger)";
+              statusEl.textContent = "⚠️ Vui lòng nhập nội dung thông báo trước khi gửi!";
+              return;
+            }
+            if (bulkSelectedMssvs.size === 0) {
+              statusEl.style.color = "var(--danger)";
+              statusEl.textContent = "⚠️ Vui lòng chọn ít nhất 1 tài khoản sinh viên!";
+              return;
+            }
+            sendBtn.disabled = true;
+            sendBtn.textContent = "⏳ Đang gửi...";
+            try {
+              const sentCount = await window.SupabaseService.sendBulkSupportMessages(
+                Array.from(bulkSelectedMssvs),
+                `Quản trị viên (${currentUser.name})`,
+                text,
+                formatDateTimeNow().full
+              );
+              bulkNotifyDraft = "";
+              bulkSelectedMssvs.clear();
+              renderSidebarMenu();
+              renderAdminSupport(ws);
+              renderBulkModalContent();
+              const postStatus = document.getElementById("modal-bulk-status");
+              if (postStatus) {
+                postStatus.style.color = "var(--excel-green-dark)";
+                postStatus.textContent = `✅ Đã gửi thông báo thành công tới ${sentCount} tài khoản sinh viên!`;
+              }
+            } catch (err) {
+              if (statusEl) {
+                statusEl.style.color = "var(--danger)";
+                statusEl.textContent = "❌ " + err.message;
+              }
+              sendBtn.disabled = false;
+              sendBtn.textContent = `📢 Gửi thông báo (${bulkSelectedMssvs.size})`;
+            }
+          });
+        }
+
+        renderBulkModalContent();
       }
 
       // === GIAO DIỆN SINH VIÊN ===
@@ -2123,7 +2638,7 @@
                   : myMsgs
                       .map(
                         (m) => `
-                      <div class="chat-bubble ${m.sender === "student" ? "me" : "other"}">
+                      <div class="chat-bubble ${m.sender === "student" ? "me" : "other"} ${m.text === "Đã thu hồi" ? "chat-bubble-recalled" : ""}">
                         <div>${escapeHtml(m.text)}</div>
                         <div class="chat-meta">${escapeHtml(m.senderName)} • ${escapeHtml(m.time)}</div>
                       </div>

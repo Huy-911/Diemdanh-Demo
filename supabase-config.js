@@ -23,6 +23,9 @@
     // Tên miền nội bộ dùng để ánh xạ MSSV -> Email Supabase Auth (<mssv>@student.diemdanh.tkt)
     STUDENT_EMAIL_DOMAIN: "student.diemdanh.tkt",
 
+    // Bật/tắt Supabase Realtime (false = tắt Realtime, giữ trạng thái Offline và tải dữ liệu trực tiếp)
+    ENABLE_REALTIME: false,
+
     // Tên Storage Bucket lưu giấy chứng nhận (Private)
     CERT_BUCKET: "certificates",
     MAX_CERT_SIZE_BYTES: 5 * 1024 * 1024, // 5MB
