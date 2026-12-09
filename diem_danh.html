@@ -9,12 +9,18 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- Hỗ trợ đọc file Excel (.xlsx, .xls) khi có kết nối mạng -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Hỗ trợ OCR tiếng Việt & tiếng Anh (Tesseract.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Hỗ trợ quét mã QR bằng Camera -->
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <!-- Dữ liệu sinh viên mặc định (dùng cho migration) -->
   <script src="students_data.js"></script>
   <!-- Cấu hình & Dịch vụ Supabase -->
   <script src="supabase-config.js"></script>
   <script src="supabase-service.js"></script>
   <script src="migration.js"></script>
+  <script src="ocr-upload.js"></script>
+  <script src="qr-attendance.js"></script>
 </head>
 <body>
 
@@ -144,6 +150,7 @@
       // === TRẠNG THÁI ỨNG DỤNG ===
       let currentUser = null; // { role: 'admin'|'student', name, mssv, lop }
       let activeTab = "home";
+      let isQrScannerOpen = false;
       let selectedChatMssv = null;
       let attendanceFilter = "";
       let attendanceArchiveName = "Điểm danh";
@@ -577,6 +584,10 @@
       }
 
       function switchTab(tabId) {
+        if (isQrScannerOpen) {
+          isQrScannerOpen = false;
+          window.QrAttendance?.stop();
+        }
         activeTab = tabId;
         showStudentCerts = false;
         renderSidebarMenu();
@@ -692,6 +703,7 @@
 
       // === 2. ĐIỂM DANH (ADMIN) ===
       function renderAdminAttendance(ws) {
+        if (isQrScannerOpen) return;
         updateFormulaBar("B2", `=DIEM_DANH(UPLOAD_DANH_SACH, QUET_SUNG_MSSV, RESET_LUU_BAN_SAO)`);
         const students = getAttendanceList();
         const isCustomList = hasCustomAttendanceList();
@@ -739,6 +751,7 @@
             <div class="toolbar-row">
               <input id="checkin-mssv-input" class="excel-input" style="min-width:280px;" type="text" placeholder="Quét súng hoặc nhập MSSV rồi nhấn Enter..." autocomplete="off" />
               <button id="btn-checkin" class="btn-excel btn-excel-primary" type="button">Check in</button>
+              <button id="btn-qr-checkin" class="btn-excel btn-excel-secondary" type="button" style="border-color:var(--excel-green); color:var(--excel-green-dark); font-weight:700;">📷 Quét QR</button>
               <input id="attendance-search-input" class="excel-input" style="margin-left:auto; min-width:220px;" type="text" value="${escapeHtml(attendanceFilter)}" placeholder="Lọc nhanh tên / MSSV / lớp..." />
             </div>
             <div id="checkin-feedback">
@@ -901,6 +914,20 @@
         }
 
         btnCheckin.addEventListener("click", doCheckin);
+        document.getElementById("btn-qr-checkin")?.addEventListener("click", () => {
+          if (!window.QrAttendance) return;
+          isQrScannerOpen = true;
+          window.QrAttendance.startQrScannerView({
+            ws,
+            getStudents: getAttendanceList,
+            getAttendance,
+            formatDateTimeNow,
+            onExit: () => {
+              isQrScannerOpen = false;
+              renderAdminAttendance(ws);
+            }
+          });
+        });
         mssvInput.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -1216,6 +1243,7 @@
             <div class="toolbar-row">
               <input id="admin-lookup-input" class="excel-input" style="min-width:300px;" type="text" value="${escapeHtml(lookupFilter)}" placeholder="Nhập MSSV, Họ tên hoặc Lớp để lọc / tra cứu..." />
               <button id="btn-admin-lookup" class="btn-excel btn-excel-primary" type="button">Tra cứu</button>
+              <button id="btn-batch-ocr" class="btn-excel btn-excel-secondary" type="button" style="border-color:var(--excel-green); color:var(--excel-green-dark);">☁ UPLOAD HÀNG LOẠT</button>
               ${
                 lookupFilter
                   ? `<button id="btn-clear-lookup-filter" class="btn-excel btn-excel-secondary" type="button">Hiện tất cả</button>`
@@ -1415,6 +1443,17 @@
           btnClearFilter.addEventListener("click", () => {
             lookupFilter = "";
             renderAdminLookup(ws);
+          });
+        }
+
+        const btnBatchOcr = document.getElementById("btn-batch-ocr");
+        if (btnBatchOcr && currentUser?.role === "admin") {
+          btnBatchOcr.addEventListener("click", () => {
+            if (window.OcrBatchUpload) {
+              window.OcrBatchUpload.openBatchOcrModal(null, () => {
+                renderAdminLookup(ws);
+              });
+            }
           });
         }
 
