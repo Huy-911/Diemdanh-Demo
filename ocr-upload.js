@@ -329,23 +329,18 @@
     }
 
     const splitPx = Math.round(minX / scale);
-    const leftCanvas = cropCanvas(sourceCanvas, 0, 0, splitPx, h);
-    const rightCanvas = cropCanvas(sourceCanvas, splitPx, 0, w - splitPx, h);
+    const rightHalfStartRatio = Math.max(0.42, Math.min(0.58, splitPx / Math.max(1, w)));
 
+    // Giữ nguyên 1 ảnh gốc (không tách đôi thành 2 file) để khi upload lên hồ sơ vẫn đủ toàn bộ giấy chứng nhận;
+    // khi OCR mặc định sẽ chỉ quét nửa bên phải (tiếng Việt).
     return [
       {
         partIndex: 1,
-        totalParts: 2,
-        label: "Giấy bên trái (1/2)",
-        canvas: leftCanvas,
-        thumbUrl: leftCanvas.toDataURL("image/jpeg", 0.8)
-      },
-      {
-        partIndex: 2,
-        totalParts: 2,
-        label: "Giấy bên phải (2/2)",
-        canvas: rightCanvas,
-        thumbUrl: rightCanvas.toDataURL("image/jpeg", 0.8)
+        totalParts: 1,
+        label: "Giấy song ngữ (quét bên phải TV)",
+        rightHalfStartRatio,
+        canvas: sourceCanvas,
+        thumbUrl: sourceCanvas.toDataURL("image/jpeg", 0.8)
       }
     ];
   }
@@ -1263,8 +1258,12 @@
     let debugMode = false;
     let cancelled = false;
     let worker = null;
-    let statusMessage = "Kéo thả hoặc chọn nhiều hình ảnh giấy chứng nhận (JPG, JPEG, PNG) để bắt đầu.";
+    let statusMessage = "Lần 1: Tải trước 1 ảnh mẫu để khoanh ô Họ và tên hoặc MSSV.";
     let processedCount = 0;
+    const templateRegions = { name: null, mssv: null };
+    let activeTemplateField = "name"; // "name" | "mssv"
+    let samplePreviewItem = null; // Ảnh mẫu riêng ở Lần 1
+    let templateConfirmed = false; // Đã nhấn Xác nhận vùng mẫu ở Lần 1 chưa
 
     async function addFilesAndSplit(fileList) {
       const valid = Array.from(fileList || []).filter(
@@ -1295,6 +1294,7 @@
               id,
               file: uploadFile,
               partLabel: part.totalParts > 1 ? part.label : "Giấy đơn",
+              rightHalfStartRatio: part.rightHalfStartRatio || 0,
               thumbUrl: part.thumbUrl,
               splitCanvas: part.canvas,
               fileHash: `${fHash}_p${part.partIndex}`,
@@ -1339,10 +1339,162 @@
       return addedCerts;
     }
 
+    async function loadSingleSampleFile(file) {
+      if (!file || !(ALLOWED_MIMES.has(file.type) || ALLOWED_EXT_REGEX.test(file.name))) return false;
+      const rawCanvas = await loadOrientedImage(file);
+      const parts = detectAndSplitCertificates(rawCanvas);
+      const part = parts[0];
+      samplePreviewItem = {
+        file,
+        thumbUrl: part.thumbUrl,
+        canvas: part.canvas,
+        rightHalfStartRatio: part.rightHalfStartRatio || 0
+      };
+      templateConfirmed = false;
+      templateRegions.name = null;
+      templateRegions.mssv = null;
+      statusMessage = "Đã tải 1 ảnh mẫu. Hãy chọn 'Họ và tên' hoặc 'MSSV', khoanh ô trên ảnh rồi nhấn 'Xác nhận vùng mẫu'.";
+      return true;
+    }
+
+    async function scanSingleNormRect(sourceCanvas, normRect, sharedWorker, fieldHint) {
+      const cropCanvasEl = cropCanvas(
+        sourceCanvas,
+        Math.round(sourceCanvas.width * normRect.x),
+        Math.round(sourceCanvas.height * normRect.y),
+        Math.max(12, Math.round(sourceCanvas.width * normRect.w)),
+        Math.max(12, Math.round(sourceCanvas.height * normRect.h))
+      );
+
+      const cropBlob = await new Promise((resolve) => cropCanvasEl.toBlob(resolve, "image/png"));
+      if (cropBlob) {
+        const pyRes = await tryPythonCvScan(new File([cropBlob], "crop.png", { type: "image/png" }), students);
+        if (pyRes && pyRes.match) {
+          return {
+            extractedName: pyRes.extracted?.name || "",
+            extractedMssv: pyRes.extracted?.mssv || "",
+            match: {
+              autoEligible: Boolean(pyRes.match.auto_eligible),
+              status: pyRes.match.status || "",
+              method: pyRes.match.method || `Python CV (${fieldHint})`,
+              matchedStudent: pyRes.match.matched_student || null,
+              candidates: pyRes.match.candidates || [],
+              reason: pyRes.match.reason || ""
+            }
+          };
+        }
+      }
+
+      let tempWorker = null;
+      const activeWorker = sharedWorker || (typeof window.Tesseract !== "undefined" ? (tempWorker = await window.Tesseract.createWorker("vie+eng", 1)) : null);
+      if (!activeWorker) {
+        throw new Error("Không kết nối được Python CV Server và chưa có Tesseract.js.");
+      }
+
+      const regionRect = { key: `template_${fieldHint}`, label: fieldHint, ...normRect };
+      const variants = ["soft", "sharp", "adaptive", "inverted"];
+      const rawTexts = [];
+      try {
+        for (const v of variants) {
+          if (cancelled) break;
+          const prep = createRegionVariant(sourceCanvas, regionRect, v, 1200);
+          const res = await activeWorker.recognize(prep.canvas);
+          const txt = String(res?.data?.text || "").trim();
+          if (txt) rawTexts.push(txt);
+        }
+      } finally {
+        if (tempWorker) {
+          try { await tempWorker.terminate(); } catch (_) {}
+        }
+      }
+
+      const vMatch = visualMatchFromTexts(rawTexts, studentIndex);
+      return {
+        extractedName: vMatch?.extractedName || "",
+        extractedMssv: vMatch?.extractedMssv || "",
+        match: vMatch
+      };
+    }
+
     async function runOcrForSingleItem(item, ocrWorker, full5Regions) {
       if (!item.splitCanvas) throw new Error("Không có dữ liệu ảnh để OCR.");
 
-      const pyRes = await tryPythonCvScan(item.file, students);
+      // Nếu người dùng đã khoanh vùng mẫu (chỉ cần 1 trong 2: Họ tên hoặc MSSV), chỉ quét đúng vùng đó
+      if (templateRegions.name || templateRegions.mssv) {
+        let nameRes = null;
+        let mssvRes = null;
+
+        if (templateRegions.mssv && !cancelled) {
+          mssvRes = await scanSingleNormRect(item.splitCanvas, templateRegions.mssv, ocrWorker, "MSSV");
+        }
+        if (templateRegions.name && !cancelled && !(mssvRes?.match?.autoEligible)) {
+          nameRes = await scanSingleNormRect(item.splitCanvas, templateRegions.name, ocrWorker, "Họ tên");
+        }
+
+        const chosen =
+          (mssvRes?.match?.autoEligible ? mssvRes : null) ||
+          (nameRes?.match?.autoEligible ? nameRes : null) ||
+          mssvRes ||
+          nameRes;
+
+        item.agg = {
+          bestName: (nameRes?.extractedName || chosen?.match?.matchedStudent?.name)
+            ? { raw: nameRes?.extractedName || chosen?.match?.matchedStudent?.name }
+            : null,
+          bestMssv: (mssvRes?.extractedMssv || chosen?.match?.matchedStudent?.mssv)
+            ? { raw: mssvRes?.extractedMssv || chosen?.match?.matchedStudent?.mssv }
+            : null,
+          bestClass: chosen?.match?.matchedStudent?.lop ? { raw: chosen.match.matchedStudent.lop } : null
+        };
+
+        const finalMatch = chosen?.match || {
+          autoEligible: false,
+          status: "Không tìm thấy sinh viên",
+          method: "Ô mẫu",
+          matchedStudent: null,
+          candidates: [],
+          reason: "Không đọc được thông tin từ ô mẫu đã chọn."
+        };
+        item.match = finalMatch;
+        item.method = finalMatch.method;
+        item.status = finalMatch.status;
+
+        if (finalMatch.matchedStudent) {
+          item.selectedMssv = finalMatch.matchedStudent.mssv;
+        } else if (finalMatch.candidates && finalMatch.candidates.length === 1) {
+          item.selectedMssv = finalMatch.candidates[0].mssv;
+        }
+
+        if (finalMatch.autoEligible && finalMatch.matchedStudent) {
+          if (isDuplicateCert(finalMatch.matchedStudent.mssv, item.file, item.fileHash, sessionHashes)) {
+            item.status = "Chờ xác nhận thủ công";
+            item.error = "Ảnh trùng lặp với giấy chứng nhận đã có trên hồ sơ.";
+          } else {
+            await uploadWithRetry(item, finalMatch.matchedStudent.mssv, 2);
+          }
+        }
+        return;
+      }
+
+      // Nếu là giấy song ngữ (trái tiếng Anh, phải tiếng Việt) mà chưa khoanh ô mẫu -> chỉ lấy nửa bên phải (tiếng Việt)
+      let ocrTargetCanvas = item.splitCanvas;
+      let ocrTargetFile = item.file;
+      if (item.rightHalfStartRatio && item.rightHalfStartRatio > 0) {
+        const startX = Math.round(item.splitCanvas.width * item.rightHalfStartRatio);
+        ocrTargetCanvas = cropCanvas(
+          item.splitCanvas,
+          startX,
+          0,
+          Math.max(20, item.splitCanvas.width - startX),
+          item.splitCanvas.height
+        );
+        const rightBlob = await new Promise((resolve) => ocrTargetCanvas.toBlob(resolve, "image/jpeg", 0.92));
+        if (rightBlob) {
+          ocrTargetFile = new File([rightBlob], "vietnamese_right.jpg", { type: "image/jpeg" });
+        }
+      }
+
+      const pyRes = await tryPythonCvScan(ocrTargetFile, students);
       if (pyRes && pyRes.match) {
         item.previews = pyRes.preprocessed_preview
           ? [{ label: `Python CV AI (${pyRes.engine})`, url: pyRes.preprocessed_preview }]
@@ -1385,7 +1537,7 @@
         throw new Error("Không kết nối được Python CV Server (port 5055) và chưa có Tesseract.js.");
       }
 
-      const { canvas: deskewedCanvas, skewAngle } = estimateAndDeskew(item.splitCanvas);
+      const { canvas: deskewedCanvas, skewAngle } = estimateAndDeskew(ocrTargetCanvas);
       item.skewAngle = skewAngle;
 
       const regionResults = [];
@@ -1547,9 +1699,12 @@
         const digitTok = fixOcrConfusablesForMssv(ln);
         if (/^\d{7,13}$/.test(digitTok)) {
           for (const entry of indexed) {
-            if (!entry.normMssv || Math.abs(entry.normMssv.length - digitTok.length) > 1) continue;
-            if (levenshtein(digitTok, entry.normMssv) <= 1) {
+            if (!entry.normMssv || Math.abs(entry.normMssv.length - digitTok.length) > 2) continue;
+            const dist = levenshtein(digitTok, entry.normMssv);
+            if (dist <= 1) {
               scored.push({ student: entry.student, score: 0.94, raw: digitTok });
+            } else if (dist === 2 && entry.normMssv.length >= 8) {
+              scored.push({ student: entry.student, score: 0.84, raw: digitTok });
             }
           }
         }
@@ -1568,8 +1723,8 @@
         }
         const top = unique[0];
         const second = unique[1];
-        const clearLead = !second || top.score - second.score >= 0.08;
-        if (top.score >= 0.84 && clearLead) {
+        const clearLead = !second || top.score - second.score >= 0.06;
+        if (top.score >= 0.78 && clearLead) {
           return {
             autoEligible: true,
             status: "Khớp vùng quét (CV)",
@@ -1770,13 +1925,20 @@
       }
     }
 
+    function formatNowFull() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
     async function uploadWithRetry(item, targetMssv, maxRetries) {
       item.uploading = true;
       item.error = "";
+      renderModal();
       let lastErr = null;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
-          await window.SupabaseService.uploadCertificates(targetMssv, [item.file]);
+          await window.SupabaseService.uploadCertificates(targetMssv, [item.file], formatNowFull());
           sessionHashes.add(`${targetMssv}::${item.fileHash}`);
           item.uploading = false;
           item.status = "Đã lưu thành công";
@@ -1928,19 +2090,104 @@
 
       const pct = totalCount > 0 ? Math.round((processedCount / totalCount) * 100) : 0;
       const selectedItem = items.find((i) => i.id === selectedItemId) || items[0] || null;
+      const hasAnyTemplate = Boolean(templateRegions.name || templateRegions.mssv);
 
       modalTitle.textContent = "☁ UPLOAD HÀNG LOẠT GIẤY CHỨNG NHẬN";
       modalContent.innerHTML = `
         <div style="display:flex; flex-direction:column; gap:12px;">
-          <div id="ocr-drop-zone" class="ocr-drop-zone">
-            <div style="font-weight:700; font-size:14px; color:var(--excel-green-dark);">
-              📂 Kéo thả nhiều hình ảnh giấy chứng nhận vào đây hoặc nhấn để chọn tệp
+          ${
+            !templateConfirmed
+              ? `
+            <div id="ocr-sample-drop-zone" class="ocr-drop-zone" style="border-color:#0284c7; background:#f0f9ff;">
+              <div style="font-weight:700; font-size:14px; color:#0369a1;">
+                🖼 Lần 1: Nhấn để chọn 1 hình ảnh mẫu (chỉ chọn 1 file)
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                Tải trước 1 ảnh mẫu để khoanh ô <strong>Họ và tên</strong> hoặc <strong>MSSV</strong> (nếu ảnh song ngữ trái Anh / phải Việt, hãy khoanh bên phải tiếng Việt).
+              </div>
+              <input id="ocr-sample-file-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="hidden" />
             </div>
-            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
-              Hỗ trợ JPG, JPEG, PNG. Tổng giấy: <strong>${totalCount}</strong>.
+
+            ${
+              samplePreviewItem
+                ? `
+              <div class="excel-card" style="margin-bottom:0; background:#f0f9ff; border:1px solid #bae6fd;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                  <div>
+                    <strong style="font-size:13.5px; color:#0369a1;">
+                      🎯 Khoanh ô mẫu trên ảnh (chỉ cần 1 trong 2: Họ và tên hoặc MSSV)
+                    </strong>
+                    <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                      Chọn nút bên phải rồi kéo chuột tạo ô vuông tương ứng nội dung, sau đó nhấn <strong>Xác nhận vùng mẫu</strong>.
+                    </div>
+                  </div>
+                  <button id="btn-tpl-confirm" type="button" class="btn-excel btn-excel-primary" style="padding:7px 14px; font-size:12.5px; font-weight:700;" ${!hasAnyTemplate ? "disabled" : ""}>
+                    ✅ Xác nhận vùng mẫu &amp; Sang Lần 2
+                  </button>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start;">
+                  <div>
+                    <div id="ocr-template-wrap" style="position:relative; display:inline-block; max-width:440px; border:2px solid #0284c7; border-radius:6px; overflow:hidden; cursor:crosshair; user-select:none; background:#fff;">
+                      <img id="ocr-template-img" src="${samplePreviewItem.thumbUrl}" alt="Ảnh mẫu" style="display:block; max-width:440px; max-height:290px; width:auto; height:auto; pointer-events:none;" />
+                      <canvas id="ocr-template-overlay" style="position:absolute; left:0; top:0; width:100%; height:100%;"></canvas>
+                    </div>
+                  </div>
+
+                  <div style="display:flex; flex-direction:column; gap:8px; flex:1; min-width:220px;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                      <button id="btn-tpl-mode-name" type="button" class="btn-excel ${activeTemplateField === "name" ? "btn-excel-primary" : "btn-excel-secondary"}" style="font-size:12.5px; border-color:#2563eb; ${activeTemplateField === "name" ? "background:#2563eb; color:#fff;" : "color:#1d4ed8;"}">
+                        🟦 Quét ô Họ và tên ${templateRegions.name ? "✓" : ""}
+                      </button>
+                      <button id="btn-tpl-mode-mssv" type="button" class="btn-excel ${activeTemplateField === "mssv" ? "btn-excel-primary" : "btn-excel-secondary"}" style="font-size:12.5px; border-color:#059669; ${activeTemplateField === "mssv" ? "background:#059669; color:#fff;" : "color:#047857;"}">
+                        🟩 Quét ô MSSV ${templateRegions.mssv ? "✓" : ""}
+                      </button>
+                      ${
+                        hasAnyTemplate
+                          ? `<button id="btn-tpl-clear" type="button" class="btn-excel btn-excel-secondary" style="font-size:12px; color:#dc2626;">🗑 Xóa ô đã chọn</button>`
+                          : ""
+                      }
+                    </div>
+
+                    <div style="font-size:12.5px; padding:8px 10px; background:#fff; border:1px solid var(--border); border-radius:6px; line-height:1.5;">
+                      <div><strong>Đang chọn vẽ:</strong> ${activeTemplateField === "name" ? '<span style="color:#2563eb; font-weight:700;">🟦 Ô Họ và tên</span>' : '<span style="color:#059669; font-weight:700;">🟩 Ô MSSV</span>'}</div>
+                      <div>• Ô Họ và tên: ${templateRegions.name ? '<span style="color:#059669; font-weight:700;">Đã khoanh ✓</span>' : '<span style="color:var(--text-muted);">Chưa khoanh</span>'}</div>
+                      <div>• Ô MSSV: ${templateRegions.mssv ? '<span style="color:#059669; font-weight:700;">Đã khoanh ✓</span>' : '<span style="color:var(--text-muted);">Chưa khoanh</span>'}</div>
+                      <div style="margin-top:4px; color:var(--text-muted); font-size:11.5px;">
+                        Chỉ cần dựa vào <strong>1 nội dung</strong> (Họ và tên chữ hoặc MSSV gần đúng) là hệ thống tự tìm và tải lên tài khoản con.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `
+                : ""
+            }
+          `
+              : `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:6px;">
+              <div style="font-size:12.5px; color:#065f46;">
+                ✅ <strong>Đã xác nhận vùng mẫu Lần 1:</strong>
+                ${templateRegions.name ? "🟦 Ô Họ và tên" : ""}
+                ${templateRegions.name && templateRegions.mssv ? " + " : ""}
+                ${templateRegions.mssv ? "🟩 Ô MSSV" : ""}
+              </div>
+              <button id="btn-tpl-reopen" type="button" class="btn-excel btn-excel-secondary" style="padding:4px 10px; font-size:12px;">
+                ↩ Đổi ảnh mẫu / Vẽ lại ô
+              </button>
             </div>
-            <input id="ocr-modal-file-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple class="hidden" />
-          </div>
+
+            <div id="ocr-drop-zone" class="ocr-drop-zone">
+              <div style="font-weight:700; font-size:14px; color:var(--excel-green-dark);">
+                📂 Lần 2: Nhấn để tải hàng loạt hình ảnh khác (hoặc kéo thả vào đây)
+              </div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                Hệ thống sẽ tự động cắt theo ô mẫu đã xác nhận, tìm gần đúng và upload lên từng tài khoản sinh viên. Tổng giấy: <strong>${totalCount}</strong>.
+              </div>
+              <input id="ocr-modal-file-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple class="hidden" />
+            </div>
+          `
+          }
 
           <div class="stats-row" style="margin-bottom:0;">
             <div class="stat-cell"><div class="stat-cell-label">Tổng giấy</div><div class="stat-cell-value">${totalCount}</div></div>
@@ -2018,6 +2265,45 @@
     }
 
     function bindEvents(selectedItem) {
+      const sampleDropZone = document.getElementById("ocr-sample-drop-zone");
+      const sampleFileInp = document.getElementById("ocr-sample-file-input");
+      if (sampleDropZone && sampleFileInp) {
+        sampleDropZone.addEventListener("click", () => sampleFileInp.click());
+        sampleDropZone.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          sampleDropZone.classList.add("dragover");
+        });
+        sampleDropZone.addEventListener("dragleave", () => sampleDropZone.classList.remove("dragover"));
+        sampleDropZone.addEventListener("drop", async (e) => {
+          e.preventDefault();
+          sampleDropZone.classList.remove("dragover");
+          const firstFile = e.dataTransfer?.files?.[0];
+          if (firstFile && (await loadSingleSampleFile(firstFile))) {
+            renderModal();
+          }
+        });
+        sampleFileInp.addEventListener("change", async (e) => {
+          const firstFile = e.target.files?.[0];
+          e.target.value = "";
+          if (firstFile && (await loadSingleSampleFile(firstFile))) {
+            renderModal();
+          }
+        });
+      }
+
+      document.getElementById("btn-tpl-confirm")?.addEventListener("click", () => {
+        if (!templateRegions.name && !templateRegions.mssv) return;
+        templateConfirmed = true;
+        statusMessage = "Lần 2: Đã xác nhận vùng mẫu! Hãy chọn hàng loạt hình ảnh để tự động quét & tải lên.";
+        renderModal();
+      });
+
+      document.getElementById("btn-tpl-reopen")?.addEventListener("click", () => {
+        templateConfirmed = false;
+        statusMessage = "Lần 1: Chọn lại ảnh mẫu hoặc vẽ lại ô Họ và tên / MSSV rồi nhấn Xác nhận.";
+        renderModal();
+      });
+
       const dropZone = document.getElementById("ocr-drop-zone");
       const fileInp = document.getElementById("ocr-modal-file-input");
 
@@ -2031,9 +2317,16 @@
         dropZone.addEventListener("drop", async (e) => {
           e.preventDefault();
           dropZone.classList.remove("dragover");
-          if ((await addFilesAndSplit(e.dataTransfer?.files)) > 0) {
-            renderModal();
-            runOcrQueue();
+          const added = await addFilesAndSplit(e.dataTransfer?.files);
+          if (added > 0) {
+            if (templateRegions.name || templateRegions.mssv) {
+              statusMessage = `Đã thêm ${added} ảnh mới — đang tự động quét & upload theo ô mẫu đã chọn...`;
+              renderModal();
+              runOcrQueue();
+            } else {
+              statusMessage = `Đã tải ${items.length} ảnh. Hãy chọn 'Họ và tên' hoặc 'MSSV', khoanh 1 ô trên ảnh mẫu rồi nhấn 'Bắt đầu quét hàng loạt'.`;
+              renderModal();
+            }
           }
         });
         fileInp.addEventListener("change", async (e) => {
@@ -2041,8 +2334,128 @@
           const added = await addFilesAndSplit(files);
           e.target.value = "";
           if (added > 0) {
+            if (templateRegions.name || templateRegions.mssv) {
+              statusMessage = `Đã thêm ${added} ảnh mới — đang tự động quét & upload theo ô mẫu đã chọn...`;
+              renderModal();
+              runOcrQueue();
+            } else {
+              statusMessage = `Đã tải ${items.length} ảnh. Hãy chọn 'Họ và tên' hoặc 'MSSV', khoanh 1 ô trên ảnh mẫu rồi nhấn 'Bắt đầu quét hàng loạt'.`;
+              renderModal();
+            }
+          }
+        });
+      }
+
+      document.getElementById("btn-tpl-mode-name")?.addEventListener("click", () => {
+        activeTemplateField = "name";
+        renderModal();
+      });
+      document.getElementById("btn-tpl-mode-mssv")?.addEventListener("click", () => {
+        activeTemplateField = "mssv";
+        renderModal();
+      });
+      document.getElementById("btn-tpl-clear")?.addEventListener("click", () => {
+        templateRegions.name = null;
+        templateRegions.mssv = null;
+        renderModal();
+      });
+      document.getElementById("btn-ocr-run-template")?.addEventListener("click", () => runOcrQueue());
+
+      const tplWrap = document.getElementById("ocr-template-wrap");
+      const tplCanvas = document.getElementById("ocr-template-overlay");
+      const tplImg = document.getElementById("ocr-template-img");
+      if (tplWrap && tplCanvas) {
+        let tplDragging = false;
+        let tStartX = 0;
+        let tStartY = 0;
+        let tCurX = 0;
+        let tCurY = 0;
+
+        const drawSavedTemplateBoxes = () => {
+          const rect = tplWrap.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          tplCanvas.width = Math.round(rect.width);
+          tplCanvas.height = Math.round(rect.height);
+          const ctx = tplCanvas.getContext("2d");
+          ctx.clearRect(0, 0, tplCanvas.width, tplCanvas.height);
+
+          const drawNorm = (nr, stroke, fill, label) => {
+            if (!nr) return;
+            const x = nr.x * tplCanvas.width;
+            const y = nr.y * tplCanvas.height;
+            const w = nr.w * tplCanvas.width;
+            const h = nr.h * tplCanvas.height;
+            ctx.fillStyle = fill;
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, w, h);
+            ctx.fillStyle = stroke;
+            ctx.font = "bold 11px sans-serif";
+            ctx.fillText(label, x + 3, Math.max(12, y - 4));
+          };
+
+          drawNorm(templateRegions.name, "#2563eb", "rgba(37, 99, 235, 0.16)", "Họ và tên");
+          drawNorm(templateRegions.mssv, "#059669", "rgba(5, 150, 105, 0.16)", "MSSV");
+
+          if (tplDragging) {
+            const x = Math.min(tStartX, tCurX);
+            const y = Math.min(tStartY, tCurY);
+            const w = Math.abs(tCurX - tStartX);
+            const h = Math.abs(tCurY - tStartY);
+            if (w >= 4 && h >= 4) {
+              ctx.fillStyle = activeTemplateField === "name" ? "rgba(37, 99, 235, 0.22)" : "rgba(5, 150, 105, 0.22)";
+              ctx.fillRect(x, y, w, h);
+              ctx.strokeStyle = activeTemplateField === "name" ? "#2563eb" : "#059669";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x, y, w, h);
+            }
+          }
+        };
+
+        if (tplImg && !tplImg.complete) {
+          tplImg.addEventListener("load", drawSavedTemplateBoxes, { once: true });
+        }
+        setTimeout(drawSavedTemplateBoxes, 30);
+
+        tplWrap.addEventListener("mousedown", (e) => {
+          if (isScanning) return;
+          const rect = tplWrap.getBoundingClientRect();
+          tStartX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+          tStartY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+          tCurX = tStartX;
+          tCurY = tStartY;
+          tplDragging = true;
+        });
+
+        window.addEventListener("mousemove", (e) => {
+          if (!tplDragging) return;
+          const rect = tplWrap.getBoundingClientRect();
+          tCurX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+          tCurY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+          drawSavedTemplateBoxes();
+        });
+
+        window.addEventListener("mouseup", () => {
+          if (!tplDragging) return;
+          tplDragging = false;
+          const cw = tplCanvas.width || 1;
+          const ch = tplCanvas.height || 1;
+          const x = Math.min(tStartX, tCurX);
+          const y = Math.min(tStartY, tCurY);
+          const w = Math.abs(tCurX - tStartX);
+          const h = Math.abs(tCurY - tStartY);
+          if (w >= 14 && h >= 10) {
+            templateRegions[activeTemplateField] = {
+              x: Math.max(0, x / cw),
+              y: Math.max(0, y / ch),
+              w: Math.min(1, w / cw),
+              h: Math.min(1, h / ch)
+            };
+            statusMessage = `Đã chọn ô ${activeTemplateField === "name" ? "Họ và tên" : "MSSV"}! Bạn có thể thêm ảnh khác hoặc nhấn 'Bắt đầu quét hàng loạt'.`;
             renderModal();
-            runOcrQueue();
+          } else {
+            drawSavedTemplateBoxes();
           }
         });
       }

@@ -871,9 +871,16 @@
     });
   }
 
+  function formatNowFullFallback() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
   async function uploadCertificates(mssv, files, nowFull) {
     const client = getClient();
     const cfg = window.DIEMDANH_SUPABASE_CONFIG;
+    const uploadedAtText = String(nowFull || "").trim() || formatNowFullFallback();
     if (!state.certs[mssv]) state.certs[mssv] = [];
 
     for (const f of files) {
@@ -898,7 +905,7 @@
           storage_path: storagePath,
           mime_type: mimeType,
           file_size: blob.size,
-          uploaded_at_text: nowFull,
+          uploaded_at_text: uploadedAtText,
           uploaded_by: currentSessionUser?.id || null
         })
         .select("id, mssv, file_name, storage_path, mime_type, file_size, uploaded_at_text")
