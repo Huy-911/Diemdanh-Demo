@@ -63,10 +63,10 @@
 ---
 
 ## 6. Hướng dẫn triển khai lên GitHub Pages
-1. Tất cả đường dẫn script/CSS trong [index.html](index.html) đều dùng đường dẫn tương đối (`diem_danh.css`, `supabase-config.js`, ...), tương thích hoàn toàn với GitHub Pages project site (`https://<username>.github.io/Diemdanh-Demo/`).
+1. Tất cả đường dẫn script/CSS trong [index.html](index.html) đều dùng đường dẫn tương đối (`diem_danh.css`, `supabase-config.js`, ...), tương thích hoàn toàn với đường dẫn triển khai (`https://Truongkythuat/TKT/` hoặc GitHub Pages `https://truongkythuat.github.io/TKT/`).
 2. Vào **Supabase Dashboard -> Authentication -> URL Configuration**:
-   - Thêm URL GitHub Pages vào **Site URL** và **Redirect URLs**.
-3. Push toàn bộ file lên nhánh `main` của repository `Diemdanh-Demo` và bật **Settings -> Pages -> Deploy from branch (`main` / `/root`)**.
+   - Thêm `https://Truongkythuat/TKT/` (và `https://truongkythuat.github.io/TKT/` nếu dùng GitHub Pages) vào **Site URL** và **Redirect URLs**.
+3. Push toàn bộ file lên nhánh `main` của repository `TKT` và bật **Settings -> Pages -> Deploy from branch (`main` / `/root`)**.
 
 ---
 
