@@ -21,6 +21,7 @@
   <script src="migration.js"></script>
   <script src="ocr-upload.js"></script>
   <script src="qr-attendance.js"></script>
+  <script src="nfc-attendance.js"></script>
 </head>
 <body>
 
@@ -151,6 +152,7 @@
       let currentUser = null; // { role: 'admin'|'student', name, mssv, lop }
       let activeTab = "home";
       let isQrScannerOpen = false;
+      let isNfcScannerOpen = false;
       let selectedChatMssv = null;
       let attendanceFilter = "";
       let attendanceArchiveName = "Điểm danh";
@@ -588,6 +590,10 @@
           isQrScannerOpen = false;
           window.QrAttendance?.stop();
         }
+        if (isNfcScannerOpen) {
+          isNfcScannerOpen = false;
+          window.NfcAttendance?.stop();
+        }
         activeTab = tabId;
         showStudentCerts = false;
         renderSidebarMenu();
@@ -703,7 +709,7 @@
 
       // === 2. ĐIỂM DANH (ADMIN) ===
       function renderAdminAttendance(ws) {
-        if (isQrScannerOpen) return;
+        if (isQrScannerOpen || isNfcScannerOpen) return;
         updateFormulaBar("B2", `=DIEM_DANH(UPLOAD_DANH_SACH, QUET_SUNG_MSSV, RESET_LUU_BAN_SAO)`);
         const students = getAttendanceList();
         const isCustomList = hasCustomAttendanceList();
@@ -752,6 +758,7 @@
               <input id="checkin-mssv-input" class="excel-input" style="min-width:280px;" type="text" placeholder="Quét súng hoặc nhập MSSV rồi nhấn Enter..." autocomplete="off" />
               <button id="btn-checkin" class="btn-excel btn-excel-primary" type="button">Check in</button>
               <button id="btn-qr-checkin" class="btn-excel btn-excel-secondary" type="button" style="border-color:var(--excel-green); color:var(--excel-green-dark); font-weight:700;">📷 Quét QR</button>
+              <button id="btn-nfc-checkin" class="btn-excel btn-excel-secondary" type="button" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;">📶 Quét NFC</button>
               <input id="attendance-search-input" class="excel-input" style="margin-left:auto; min-width:220px;" type="text" value="${escapeHtml(attendanceFilter)}" placeholder="Lọc nhanh tên / MSSV / lớp..." />
             </div>
             <div id="checkin-feedback">
@@ -924,6 +931,21 @@
             formatDateTimeNow,
             onExit: () => {
               isQrScannerOpen = false;
+              renderAdminAttendance(ws);
+            }
+          });
+        });
+        document.getElementById("btn-nfc-checkin")?.addEventListener("click", () => {
+          if (!window.NfcAttendance) return;
+          isNfcScannerOpen = true;
+          window.NfcAttendance.startNfcScannerView({
+            ws,
+            getAttendanceList,
+            getAllStudents: getStudents,
+            getAttendance,
+            formatDateTimeNow,
+            onExit: () => {
+              isNfcScannerOpen = false;
               renderAdminAttendance(ws);
             }
           });
@@ -2023,55 +2045,95 @@
             const mssv = btn.dataset.mssv;
             const stu = students.find((s) => s.mssv === mssv);
             if (!stu) return;
-            openModal(
-              `✏️ Chỉnh sửa tài khoản (${escapeHtml(stu.mssv)})`,
-              `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                  <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">MSSV (không đổi)</label>
-                    <input class="excel-input" style="width:100%; background:#f3f4f6;" type="text" value="${escapeHtml(stu.mssv)}" disabled />
+            const openEditAccountForm = (draftName, draftMssv, draftLop) => {
+              openModal(
+                `✏️ Chỉnh sửa tài khoản (${escapeHtml(stu.mssv)})`,
+                `
+                  <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div>
+                      <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Họ và tên</label>
+                      <input id="edit-acc-name" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(draftName)}" />
+                    </div>
+                    <div>
+                      <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Mật khẩu (MSSV)</label>
+                      <input id="edit-acc-mssv" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(draftMssv)}" />
+                    </div>
+                    <div>
+                      <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Lớp</label>
+                      <input id="edit-acc-lop" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(draftLop)}" />
+                    </div>
+                    <div id="edit-acc-msg" style="font-size:13px; font-weight:600;"></div>
+                    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+                      <button id="modal-cancel-edit-acc" type="button" class="btn-excel btn-excel-secondary">Hủy</button>
+                      <button id="modal-save-edit-acc" type="button" class="btn-excel btn-excel-primary">💾 Lưu thay đổi</button>
+                    </div>
                   </div>
-                  <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Họ và tên</label>
-                    <input id="edit-acc-name" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(stu.name)}" />
-                  </div>
-                  <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">Lớp</label>
-                    <input id="edit-acc-lop" class="excel-input" style="width:100%;" type="text" value="${escapeHtml(stu.lop || "")}" />
-                  </div>
-                  <div id="edit-acc-msg" style="font-size:13px; font-weight:600;"></div>
-                  <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
-                    <button id="modal-cancel-edit-acc" type="button" class="btn-excel btn-excel-secondary">Hủy</button>
-                    <button id="modal-save-edit-acc" type="button" class="btn-excel btn-excel-primary">💾 Lưu thay đổi</button>
-                  </div>
-                </div>
-              `
-            );
-            document.getElementById("modal-cancel-edit-acc").addEventListener("click", () => {
-              appModal.classList.add("hidden");
-            });
-            document.getElementById("modal-save-edit-acc").addEventListener("click", async () => {
-              const newName = document.getElementById("edit-acc-name").value.trim();
-              const newLop = document.getElementById("edit-acc-lop").value.trim();
-              const msgEl = document.getElementById("edit-acc-msg");
-              if (!newName) {
-                msgEl.style.color = "var(--danger)";
-                msgEl.textContent = "Họ và tên không được để trống.";
-                return;
-              }
-              try {
-                await window.SupabaseService.updateStudent(stu.mssv, {
-                  name: newName,
-                  lop: newLop,
-                  dob: stu.dob || ""
-                });
+                `
+              );
+              document.getElementById("modal-cancel-edit-acc").addEventListener("click", () => {
                 appModal.classList.add("hidden");
-                renderAdminAccounts(ws);
-              } catch (err) {
-                msgEl.style.color = "var(--danger)";
-                msgEl.textContent = "❌ " + err.message;
-              }
-            });
+              });
+              document.getElementById("modal-save-edit-acc").addEventListener("click", () => {
+                const newName = document.getElementById("edit-acc-name").value.trim();
+                const newMssv = document.getElementById("edit-acc-mssv").value.trim();
+                const newLop = document.getElementById("edit-acc-lop").value.trim();
+                const msgEl = document.getElementById("edit-acc-msg");
+                if (!newName || !newMssv) {
+                  msgEl.style.color = "var(--danger)";
+                  msgEl.textContent = "Họ và tên và Mật khẩu (MSSV) không được để trống.";
+                  return;
+                }
+
+                openModal(
+                  "🔔 Xác nhận lưu thay đổi tài khoản",
+                  `
+                    <div style="text-align:center; padding:8px 4px;">
+                      <p style="font-size:14.5px; margin-bottom:10px;">
+                        Bạn có chắc chắn muốn lưu thay đổi thông tin tài khoản này không?
+                      </p>
+                      <div style="text-align:left; background:#f8fafc; border:1px solid var(--excel-border); border-radius:6px; padding:10px 12px; font-size:13px; margin-bottom:14px;">
+                        <div>• Họ và tên: <strong>${escapeHtml(newName)}</strong></div>
+                        <div>• Mật khẩu (MSSV): <strong>${escapeHtml(newMssv)}</strong></div>
+                        <div>• Lớp: <strong>${escapeHtml(newLop || "-")}</strong></div>
+                      </div>
+                      <div id="confirm-edit-acc-msg" style="font-size:13px; font-weight:600; margin-bottom:10px;"></div>
+                      <div style="display:flex; justify-content:center; gap:12px;">
+                        <button id="modal-confirm-save-acc" type="button" class="btn-excel btn-excel-primary">Xác nhận</button>
+                        <button id="modal-back-edit-acc" type="button" class="btn-excel btn-excel-secondary">Không</button>
+                      </div>
+                    </div>
+                  `
+                );
+
+                document.getElementById("modal-back-edit-acc").addEventListener("click", () => {
+                  openEditAccountForm(newName, newMssv, newLop);
+                });
+
+                document.getElementById("modal-confirm-save-acc").addEventListener("click", async () => {
+                  const confirmBtn = document.getElementById("modal-confirm-save-acc");
+                  const cMsg = document.getElementById("confirm-edit-acc-msg");
+                  confirmBtn.disabled = true;
+                  confirmBtn.textContent = "Đang lưu...";
+                  try {
+                    await window.SupabaseService.updateStudent(stu.mssv, {
+                      name: newName,
+                      mssv: newMssv,
+                      lop: newLop,
+                      dob: stu.dob || ""
+                    });
+                    appModal.classList.add("hidden");
+                    renderAdminAccounts(ws);
+                  } catch (err) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.textContent = "Xác nhận";
+                    cMsg.style.color = "var(--danger)";
+                    cMsg.textContent = "❌ " + err.message;
+                  }
+                });
+              });
+            };
+
+            openEditAccountForm(stu.name, stu.mssv, stu.lop || "");
           });
         });
 

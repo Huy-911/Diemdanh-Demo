@@ -409,14 +409,14 @@
     return { canvas: out, skewAngle: bestAngle };
   }
 
-  function createRegionVariant(sourceCanvas, regionRect, variant) {
+  function createRegionVariant(sourceCanvas, regionRect, variant, customMinW) {
     const sx = Math.max(0, Math.round(sourceCanvas.width * regionRect.x));
     const sy = Math.max(0, Math.round(sourceCanvas.height * regionRect.y));
     const sw = Math.max(10, Math.round(sourceCanvas.width * regionRect.w));
     const sh = Math.max(10, Math.round(sourceCanvas.height * regionRect.h));
 
-    const targetMinW = 1500;
-    const scale = sw < targetMinW ? Math.min(2.6, targetMinW / sw) : 1;
+    const targetMinW = customMinW || 1500;
+    const scale = sw < targetMinW ? Math.min(3.5, targetMinW / sw) : 1;
     const dw = Math.max(1, Math.round(sw * scale));
     const dh = Math.max(1, Math.round(sh * scale));
 
@@ -430,15 +430,69 @@
 
     const imgData = ctx.getImageData(0, 0, dw, dh);
     const d = imgData.data;
-    const contrast = variant === "sharp" ? 1.36 : 1.16;
-    const intercept = 128 * (1 - contrast);
 
-    for (let i = 0; i < d.length; i += 4) {
-      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const val = Math.max(0, Math.min(255, gray * contrast + intercept));
-      d[i] = val;
-      d[i + 1] = val;
-      d[i + 2] = val;
+    if (variant === "adaptive") {
+      const n = dw * dh;
+      const gray = new Uint8Array(n);
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        gray[p] = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      }
+      const integral = new Float64Array((dw + 1) * (dh + 1));
+      const stride = dw + 1;
+      for (let y = 0; y < dh; y++) {
+        let rowSum = 0;
+        const yOff = y * dw;
+        const iOff = (y + 1) * stride;
+        const prevOff = y * stride;
+        for (let x = 0; x < dw; x++) {
+          rowSum += gray[yOff + x];
+          integral[iOff + x + 1] = integral[prevOff + x + 1] + rowSum;
+        }
+      }
+      const r = Math.max(10, Math.round(Math.min(dw, dh) / 28));
+      const t = 0.08;
+      for (let y = 0; y < dh; y++) {
+        const y1 = Math.max(0, y - r);
+        const y2 = Math.min(dh - 1, y + r);
+        for (let x = 0; x < dw; x++) {
+          const x1 = Math.max(0, x - r);
+          const x2 = Math.min(dw - 1, x + r);
+          const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+          const sum =
+            integral[(y2 + 1) * stride + (x2 + 1)] -
+            integral[y1 * stride + (x2 + 1)] -
+            integral[(y2 + 1) * stride + x1] +
+            integral[y1 * stride + x1];
+          const mean = sum / count;
+          const p = y * dw + x;
+          const val = gray[p] < mean * (1 - t) ? 0 : 255;
+          const idx = p * 4;
+          d[idx] = val;
+          d[idx + 1] = val;
+          d[idx + 2] = val;
+        }
+      }
+    } else if (variant === "inverted") {
+      const contrast = 1.35;
+      const intercept = 128 * (1 - contrast);
+      for (let i = 0; i < d.length; i += 4) {
+        const gray = 255 - (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+        const val = Math.max(0, Math.min(255, gray * contrast + intercept));
+        d[i] = val;
+        d[i + 1] = val;
+        d[i + 2] = val;
+      }
+    } else {
+      const contrast = variant === "sharp" ? 1.36 : 1.16;
+      const intercept = 128 * (1 - contrast);
+
+      for (let i = 0; i < d.length; i += 4) {
+        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const val = Math.max(0, Math.min(255, gray * contrast + intercept));
+        d[i] = val;
+        d[i + 1] = val;
+        d[i + 2] = val;
+      }
     }
     ctx.putImageData(imgData, 0, 0);
 
@@ -775,6 +829,53 @@
       }
     }
 
+    // 4. Quét trực tiếp theo từ điển DB trên toàn văn bản vùng OCR
+    const fullRegionNorm = normalizeName(String(ocrData?.text || "").replace(/[\r\n]+/g, " "));
+    const fullRegionFolded = foldNameNoAccents(String(ocrData?.text || "").replace(/[\r\n]+/g, " "));
+    if (fullRegionFolded && studentIndex.indexed) {
+      const existingFoldedNames = new Set(nameCandidates.map((n) => n.folded));
+      const existingMssvs = new Set(mssvCandidates.map((m) => m.normalized));
+      for (const entry of studentIndex.indexed) {
+        if (entry.normMssv && !existingMssvs.has(entry.normMssv)) {
+          const mssvRe = new RegExp(`(?:^|[^A-Z0-9])${entry.normMssv.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^A-Z0-9])`);
+          if (mssvRe.test(fullRegionFolded)) {
+            mssvCandidates.push({
+              raw: entry.student.mssv,
+              normalized: entry.normMssv,
+              confidence: 75,
+              globalX: 0.5,
+              globalY: 0.5,
+              regionKey: key,
+              inDb: true,
+              confusionWarning: false,
+              labeledBonus: 0.2
+            });
+            existingMssvs.add(entry.normMssv);
+          }
+        }
+        if (entry.foldedName && entry.foldedName.includes(" ") && !existingFoldedNames.has(entry.foldedName)) {
+          const paddedFolded = ` ${fullRegionFolded} `;
+          const paddedNorm = ` ${fullRegionNorm} `;
+          const exactHit = entry.normName && paddedNorm.includes(` ${entry.normName} `);
+          const foldedHit = paddedFolded.includes(` ${entry.foldedName} `);
+          if (exactHit || foldedHit) {
+            nameCandidates.push({
+              raw: exactHit ? entry.student.name : entry.foldedName,
+              normalized: exactHit ? entry.normName : entry.foldedName,
+              folded: entry.foldedName,
+              confidence: 75,
+              globalX: 0.5,
+              globalY: 0.5,
+              lineH: maxLineH,
+              regionKey: key,
+              score: exactHit ? 1.2 : 1.05
+            });
+            existingFoldedNames.add(entry.foldedName);
+          }
+        }
+      }
+    }
+
     return {
       regionKey: key,
       regionLabel: label,
@@ -860,7 +961,7 @@
   // ============================================================================
 
   function evaluateMatch(agg, studentIndex) {
-    const { byMssv, byNormName, byFoldedName, knownClassesMap, indexed } = studentIndex;
+    const { byMssv, byNormName, byFoldedName, indexed } = studentIndex;
     const { bestName, bestMssv, bestClass, rankedNames } = agg;
 
     const ocrName = bestName ? bestName.normalized : "";
@@ -879,7 +980,136 @@
         candidates: [],
         fieldCheck,
         conclusion: "KHÔNG ĐỌC ĐƯỢC THÔNG TIN TỪ ẢNH.",
-        reason: "OCR không trích xuất được Họ tên, MSSV hoặc Lớp từ vùng giữa giấy chứng nhận."
+        reason: "OCR không trích xuất được Họ tên hoặc MSSV từ vùng giữa giấy chứng nhận."
+      };
+    }
+
+    const exactNameMatches = ocrName && byNormName.has(ocrName) ? byNormName.get(ocrName) : [];
+    const foldedNameMatches = ocrFoldedName && byFoldedName.has(ocrFoldedName) ? byFoldedName.get(ocrFoldedName) : [];
+    const effectiveNameMatches = exactNameMatches.length > 0 ? exactNameMatches : foldedNameMatches;
+    const isExactAccentedName = exactNameMatches.length > 0;
+
+    // === TẦNG 1: KHỚP THEO MSSV (Chỉ cần có MSSV hợp lệ trong DB) ===
+    if (ocrMssv && !bestMssv?.confusionWarning) {
+      const mssvStu = byMssv.get(ocrMssv) || null;
+      if (mssvStu) {
+        const stuExact = normalizeName(mssvStu.name) === ocrName;
+        const stuFolded = foldNameNoAccents(mssvStu.name) === ocrFoldedName;
+        const classMatchMssv = !ocrClass || normalizeClass(mssvStu.lop) === ocrClass;
+
+        if (stuExact || stuFolded) {
+          return {
+            method: stuExact ? "Họ tên + MSSV" : "Họ tên (EN) + MSSV",
+            status: "Khớp Họ tên + MSSV",
+            autoEligible: true,
+            matchedStudent: mssvStu,
+            candidates: [mssvStu],
+            fieldCheck: {
+              name: stuExact ? "KHỚP" : "KHỚP (KHÔNG DẤU)",
+              mssv: "KHỚP",
+              lop: ocrClass ? (classMatchMssv ? "KHỚP" : "KHÔNG KHỚP") : "KHÔNG CÓ TRÊN ẢNH"
+            },
+            conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN (HỌ TÊN + MSSV).",
+            reason: ""
+          };
+        }
+
+        const conflictsOtherStudent =
+          effectiveNameMatches.length > 0 && !effectiveNameMatches.some((s) => s.mssv === mssvStu.mssv);
+        if (conflictsOtherStudent) {
+          const cands = [mssvStu, ...effectiveNameMatches.filter((s) => s.mssv !== mssvStu.mssv)];
+          return {
+            method: "Họ tên + MSSV (Mâu thuẫn)",
+            status: "Thông tin mâu thuẫn",
+            autoEligible: false,
+            matchedStudent: null,
+            candidates: cands,
+            fieldCheck: { name: "SAI (TRÙNG SV KHÁC)", mssv: "KHỚP", lop: classMatchMssv ? (ocrClass ? "KHỚP" : "THIẾU") : "KHÔNG KHỚP" },
+            conclusion: "KHÔNG TỰ ĐỘNG LƯU — MSSV ĐÚNG NHƯNG HỌ TÊN TRÙNG VỚI SINH VIÊN KHÁC.",
+            reason: `MSSV ${mssvStu.mssv} thuộc về "${mssvStu.name}" nhưng OCR đọc Họ tên là "${ocrName}".`
+          };
+        }
+
+        return {
+          method: "Chỉ MSSV",
+          status: "Khớp MSSV",
+          autoEligible: true,
+          matchedStudent: mssvStu,
+          candidates: [mssvStu],
+          fieldCheck: {
+            name: ocrName ? "KHÔNG RÕ (ƯU TIÊN MSSV)" : "KHÔNG CÓ TRÊN ẢNH",
+            mssv: "KHỚP",
+            lop: ocrClass ? (classMatchMssv ? "KHỚP" : "KHÔNG KHỚP") : "KHÔNG CÓ TRÊN ẢNH"
+          },
+          conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN THEO MSSV.",
+          reason: ""
+        };
+      }
+    }
+
+    // === TẦNG 2: KHỚP THEO HỌ TÊN DUY NHẤT (Chỉ cần quét được Họ và tên) ===
+    if (effectiveNameMatches.length === 1) {
+      const matchedStu = effectiveNameMatches[0];
+      const classMatch = !ocrClass || normalizeClass(matchedStu.lop) === ocrClass;
+      return {
+        method: isExactAccentedName ? "Chỉ Họ tên" : "Chỉ Họ tên (Không dấu)",
+        status: "Khớp Họ tên",
+        autoEligible: true,
+        matchedStudent: matchedStu,
+        candidates: effectiveNameMatches,
+        fieldCheck: {
+          name: isExactAccentedName ? "KHỚP" : "KHỚP (KHÔNG DẤU)",
+          mssv: ocrMssv ? "CHƯA KHỚP" : "KHÔNG CÓ TRÊN ẢNH",
+          lop: ocrClass ? (classMatch ? "KHỚP" : "KHÔNG KHỚP") : "KHÔNG CÓ TRÊN ẢNH"
+        },
+        conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN THEO HỌ VÀ TÊN.",
+        reason: ""
+      };
+    }
+
+    // === TẦNG 3: TRÙNG HỌ TÊN (Thử phân biệt bằng Lớp/Chi hội nếu có) ===
+    if (effectiveNameMatches.length > 1) {
+      if (ocrClass) {
+        const classMatches = effectiveNameMatches.filter((s) => normalizeClass(s.lop) === ocrClass);
+        if (classMatches.length === 1) {
+          return {
+            method: isExactAccentedName ? "Họ tên + Lớp" : "Họ tên (EN) + Lớp",
+            status: "Khớp Họ tên + Lớp",
+            autoEligible: true,
+            matchedStudent: classMatches[0],
+            candidates: classMatches,
+            fieldCheck: {
+              name: isExactAccentedName ? "KHỚP" : "KHỚP (KHÔNG DẤU)",
+              mssv: "KHÔNG CÓ TRÊN ẢNH",
+              lop: "KHỚP"
+            },
+            conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN (HỌ TÊN + LỚP/CHI HỘI).",
+            reason: ""
+          };
+        }
+        if (classMatches.length > 1) {
+          return {
+            method: "Họ tên + Lớp",
+            status: "Trùng họ tên",
+            autoEligible: false,
+            matchedStudent: null,
+            candidates: classMatches,
+            fieldCheck: { name: "KHỚP (TRÙNG)", mssv: "THIẾU", lop: "KHỚP (TRÙNG)" },
+            conclusion: "TRÙNG NHIỀU SINH VIÊN CÙNG TÊN VÀ LỚP — CẦN XÁC NHẬN THỦ CÔNG.",
+            reason: `Có ${classMatches.length} sinh viên trùng cả Họ tên và Lớp ${ocrClass}.`
+          };
+        }
+      }
+
+      return {
+        method: isExactAccentedName ? "Chỉ Họ tên" : "Chỉ Họ tên (Không dấu)",
+        status: "Trùng họ tên",
+        autoEligible: false,
+        matchedStudent: null,
+        candidates: effectiveNameMatches,
+        fieldCheck: { name: "TRÙNG NHIỀU HỒ SƠ", mssv: "THIẾU", lop: ocrClass ? "CHƯA KHỚP" : "THIẾU" },
+        conclusion: `TRÙNG HỌ TÊN (${effectiveNameMatches.length} TÀI KHOẢN) — CẦN CHỌN ĐÚNG SINH VIÊN.`,
+        reason: `Tìm thấy ${effectiveNameMatches.length} tài khoản phù hợp với "${ocrName}".`
       };
     }
 
@@ -889,166 +1119,27 @@
         status: "Thông tin mâu thuẫn",
         autoEligible: false,
         matchedStudent: null,
-        candidates: (ocrName && byNormName.get(ocrName)) || (ocrFoldedName && byFoldedName.get(ocrFoldedName)) || [],
+        candidates: effectiveNameMatches,
         fieldCheck: { name: ocrName ? "CHƯA RÕ" : "THIẾU", mssv: "NGHI NGỜ (O/0, I/1, S/5)", lop: ocrClass ? "CHƯA RÕ" : "THIẾU" },
         conclusion: "CẦN KIỂM TRA THỦ CÔNG DO KÝ TỰ MSSV DỄ NHẦM LẪN.",
         reason: `MSSV OCR "${bestMssv.raw}" chứa ký tự dễ nhầm giữa O/0, I/1, S/5 — không tự động sửa.`
       };
     }
 
-    const exactNameMatches = ocrName && byNormName.has(ocrName) ? byNormName.get(ocrName) : [];
-    const foldedNameMatches = ocrFoldedName && byFoldedName.has(ocrFoldedName) ? byFoldedName.get(ocrFoldedName) : [];
-    const effectiveNameMatches = exactNameMatches.length > 0 ? exactNameMatches : foldedNameMatches;
-    const isExactAccentedName = exactNameMatches.length > 0;
-
-    if (ocrClass && !knownClassesMap.has(ocrClass)) {
-      return {
-        method: "Lớp không tồn tại trong Database",
-        status: "Thông tin mâu thuẫn",
-        autoEligible: false,
-        matchedStudent: null,
-        candidates: effectiveNameMatches,
-        fieldCheck: {
-          name: effectiveNameMatches.length > 0 ? "KHỚP" : (ocrName ? "SAI" : "THIẾU"),
-          mssv: ocrMssv ? (byMssv.has(ocrMssv) ? "KHỚP" : "SAI") : "THIẾU",
-          lop: "SAI (KHÔNG TỒN TẠI)"
-        },
-        conclusion: "KHÔNG TỰ ĐỘNG LƯU — LỚP OCR KHÔNG TỒN TẠI TRONG DATABASE.",
-        reason: `Lớp/Chi hội OCR "${bestClass.raw}" không có trong danh mục lớp của Supabase.`
-      };
-    }
-
-    // === TẦNG 1: HỌ TÊN + MSSV ===
     if (ocrMssv) {
-      const mssvStu = byMssv.get(ocrMssv) || null;
-      if (mssvStu) {
-        const stuExact = normalizeName(mssvStu.name) === ocrName;
-        const stuFolded = foldNameNoAccents(mssvStu.name) === ocrFoldedName;
-        const classMatchMssv = !ocrClass || normalizeClass(mssvStu.lop) === ocrClass;
-
-        if (!stuExact && !stuFolded) {
-          const cands = [mssvStu, ...effectiveNameMatches.filter((s) => s.mssv !== mssvStu.mssv)];
-          return {
-            method: "Họ tên + MSSV (Mâu thuẫn)",
-            status: "Thông tin mâu thuẫn",
-            autoEligible: false,
-            matchedStudent: null,
-            candidates: cands,
-            fieldCheck: { name: "SAI", mssv: "KHỚP", lop: classMatchMssv ? (ocrClass ? "KHỚP" : "THIẾU") : "SAI" },
-            conclusion: "KHÔNG TỰ ĐỘNG LƯU — MSSV ĐÚNG NHƯNG HỌ TÊN KHÔNG KHỚP.",
-            reason: `MSSV ${mssvStu.mssv} thuộc về "${mssvStu.name}" nhưng OCR đọc Họ tên là "${ocrName || "(trống)"}".`
-          };
-        }
-
-        if (!classMatchMssv) {
-          return {
-            method: "Họ tên + MSSV (Mâu thuẫn Lớp)",
-            status: "Thông tin mâu thuẫn",
-            autoEligible: false,
-            matchedStudent: null,
-            candidates: [mssvStu],
-            fieldCheck: { name: stuExact ? "KHỚP" : "KHỚP (KHÔNG DẤU)", mssv: "KHỚP", lop: "SAI" },
-            conclusion: "KHÔNG TỰ ĐỘNG LƯU — LỚP KHÔNG KHỚP VỚI TÀI KHOẢN.",
-            reason: `Họ tên & MSSV khớp "${mssvStu.name}" (${mssvStu.mssv}) nhưng Lớp OCR "${ocrClass}" khác lớp "${mssvStu.lop}".`
-          };
-        }
-
-        return {
-          method: stuExact ? "Họ tên + MSSV" : "Họ tên (EN) + MSSV",
-          status: "Khớp Họ tên + MSSV",
-          autoEligible: true,
-          matchedStudent: mssvStu,
-          candidates: [mssvStu],
-          fieldCheck: { name: stuExact ? "KHỚP" : "KHỚP (KHÔNG DẤU)", mssv: "KHỚP", lop: ocrClass ? "KHỚP" : "KHÔNG CÓ TRÊN ẢNH" },
-          conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN (HỌ TÊN + MSSV).",
-          reason: ""
-        };
-      } else {
-        return {
-          method: "Họ tên + MSSV (MSSV sai)",
-          status: "Thông tin mâu thuẫn",
-          autoEligible: false,
-          matchedStudent: null,
-          candidates: effectiveNameMatches,
-          fieldCheck: {
-            name: effectiveNameMatches.length > 0 ? "KHỚP" : (ocrName ? "SAI" : "THIẾU"),
-            mssv: "SAI (KHÔNG TỒN TẠI)",
-            lop: ocrClass ? "CHƯA RÕ" : "THIẾU"
-          },
-          conclusion: "KHÔNG TỰ ĐỘNG LƯU — MSSV OCR KHÔNG TỒN TẠI TRONG SUPABASE.",
-          reason: `MSSV OCR "${ocrMssv}" không tìm thấy trong bảng students.`
-        };
-      }
-    }
-
-    // === TẦNG 2: HỌ TÊN + LỚP/CHI HỘI (không có MSSV) ===
-    if (!ocrMssv && effectiveNameMatches.length > 0 && ocrClass) {
-      const classMatches = effectiveNameMatches.filter((s) => normalizeClass(s.lop) === ocrClass);
-      if (classMatches.length === 1) {
-        return {
-          method: isExactAccentedName ? "Họ tên + Lớp" : "Họ tên (EN) + Lớp",
-          status: "Khớp Họ tên + Lớp",
-          autoEligible: true,
-          matchedStudent: classMatches[0],
-          candidates: classMatches,
-          fieldCheck: {
-            name: isExactAccentedName ? "KHỚP" : "KHỚP (KHÔNG DẤU)",
-            mssv: "KHÔNG CÓ TRÊN ẢNH",
-            lop: "KHỚP"
-          },
-          conclusion: "XÁC ĐỊNH ĐÚNG SINH VIÊN (HỌ TÊN + LỚP/CHI HỘI).",
-          reason: ""
-        };
-      }
-      if (classMatches.length > 1) {
-        return {
-          method: "Họ tên + Lớp",
-          status: "Trùng họ tên",
-          autoEligible: false,
-          matchedStudent: null,
-          candidates: classMatches,
-          fieldCheck: { name: "KHỚP (TRÙNG)", mssv: "THIẾU", lop: "KHỚP (TRÙNG)" },
-          conclusion: "TRÙNG NHIỀU SINH VIÊN CÙNG TÊN VÀ LỚP — CẦN XÁC NHẬN THỦ CÔNG.",
-          reason: `Có ${classMatches.length} sinh viên trùng cả Họ tên và Lớp ${ocrClass}.`
-        };
-      }
-
       return {
-        method: "Họ tên + Lớp (Lớp sai)",
-        status: "Thông tin mâu thuẫn",
+        method: "MSSV không tồn tại",
+        status: "Không tìm thấy sinh viên",
         autoEligible: false,
         matchedStudent: null,
-        candidates: effectiveNameMatches,
-        fieldCheck: { name: isExactAccentedName ? "KHỚP" : "KHỚP (KHÔNG DẤU)", mssv: "THIẾU", lop: "SAI" },
-        conclusion: "KHÔNG TỰ ĐỘNG LƯU — HỌ TÊN ĐÚNG NHƯNG LỚP KHÔNG KHỚP.",
-        reason: `Họ tên "${ocrName}" có trong DB nhưng Lớp OCR "${ocrClass}" không trùng với tài khoản.`
-      };
-    }
-
-    // === TẦNG 3: CHỈ HỌ TÊN (Bắt buộc xác nhận thủ công) ===
-    if (effectiveNameMatches.length === 1) {
-      return {
-        method: isExactAccentedName ? "Chỉ Họ tên" : "Chỉ Họ tên (Không dấu)",
-        status: "Chờ xác nhận thủ công",
-        autoEligible: false,
-        matchedStudent: null,
-        candidates: effectiveNameMatches,
-        fieldCheck: { name: isExactAccentedName ? "KHỚP" : "KHỚP (KHÔNG DẤU)", mssv: "THIẾU", lop: "THIẾU" },
-        conclusion: "CHỈ CÓ HỌ TÊN — BẮT BUỘC QUẢN TRỊ VIÊN XÁC NHẬN THỦ CÔNG.",
-        reason: "Không có MSSV hoặc Lớp đi kèm nên không tự động lưu."
-      };
-    }
-
-    if (effectiveNameMatches.length > 1) {
-      return {
-        method: isExactAccentedName ? "Chỉ Họ tên" : "Chỉ Họ tên (Không dấu)",
-        status: "Trùng họ tên",
-        autoEligible: false,
-        matchedStudent: null,
-        candidates: effectiveNameMatches,
-        fieldCheck: { name: "TRÙNG NHIỀU HỒ SƠ", mssv: "THIẾU", lop: "THIẾU" },
-        conclusion: `TRÙNG HỌ TÊN (${effectiveNameMatches.length} TÀI KHOẢN) — CẦN CHỌN ĐÚNG SINH VIÊN.`,
-        reason: `Tìm thấy ${effectiveNameMatches.length} tài khoản phù hợp với "${ocrName}".`
+        candidates: [],
+        fieldCheck: {
+          name: ocrName ? "SAI" : "THIẾU",
+          mssv: "SAI (KHÔNG TỒN TẠI)",
+          lop: ocrClass ? "CHƯA RÕ" : "THIẾU"
+        },
+        conclusion: "KHÔNG TÌM THẤY MSSV HOẶC HỌ TÊN TRONG SUPABASE.",
+        reason: `MSSV OCR "${ocrMssv}" không tìm thấy trong bảng students.`
       };
     }
 
@@ -1114,6 +1205,39 @@
   // ============================================================================
   // 5. GIAO DIỆN QUẢN LÝ UPLOAD HÀNG LOẠT & DEBUG OCR (ADMIN ONLY)
   // ============================================================================
+
+  const PYTHON_CV_SERVER_URL = "http://127.0.0.1:5055";
+
+  async function tryPythonCvScan(file, students, serverUrl = PYTHON_CV_SERVER_URL) {
+    try {
+      const formData = new FormData();
+      formData.append("image", file);
+      formData.append(
+        "students",
+        JSON.stringify(
+          (students || []).map((s) => ({
+            mssv: s.mssv,
+            name: s.name,
+            lop: s.lop || ""
+          }))
+        )
+      );
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const resp = await fetch(`${serverUrl}/api/cv/scan`, {
+        method: "POST",
+        body: formData,
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (!data || !data.ok || data.engine === "none") return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
 
   async function openBatchOcrModal(initialFiles, onBatchDone) {
     const user = window.SupabaseService?.getCurrentUser?.();
@@ -1217,6 +1341,50 @@
 
     async function runOcrForSingleItem(item, ocrWorker, full5Regions) {
       if (!item.splitCanvas) throw new Error("Không có dữ liệu ảnh để OCR.");
+
+      const pyRes = await tryPythonCvScan(item.file, students);
+      if (pyRes && pyRes.match) {
+        item.previews = pyRes.preprocessed_preview
+          ? [{ label: `Python CV AI (${pyRes.engine})`, url: pyRes.preprocessed_preview }]
+          : [];
+        item.agg = {
+          bestName: pyRes.extracted?.name ? { raw: pyRes.extracted.name } : null,
+          bestMssv: pyRes.extracted?.mssv ? { raw: pyRes.extracted.mssv } : null,
+          bestClass: pyRes.extracted?.lop ? { raw: pyRes.extracted.lop } : null
+        };
+        const match = {
+          autoEligible: Boolean(pyRes.match.auto_eligible),
+          status: pyRes.match.status || "",
+          method: pyRes.match.method || "",
+          matchedStudent: pyRes.match.matched_student || null,
+          candidates: pyRes.match.candidates || [],
+          reason: pyRes.match.reason || ""
+        };
+        item.match = match;
+        item.method = match.method;
+        item.status = match.status;
+
+        if (match.matchedStudent) {
+          item.selectedMssv = match.matchedStudent.mssv;
+        } else if (match.candidates && match.candidates.length === 1) {
+          item.selectedMssv = match.candidates[0].mssv;
+        }
+
+        if (match.autoEligible && match.matchedStudent) {
+          if (isDuplicateCert(match.matchedStudent.mssv, item.file, item.fileHash, sessionHashes)) {
+            item.status = "Chờ xác nhận thủ công";
+            item.error = "Ảnh trùng lặp với giấy chứng nhận đã có trên hồ sơ.";
+          } else {
+            await uploadWithRetry(item, match.matchedStudent.mssv, 2);
+          }
+        }
+        return;
+      }
+
+      if (!ocrWorker) {
+        throw new Error("Không kết nối được Python CV Server (port 5055) và chưa có Tesseract.js.");
+      }
+
       const { canvas: deskewedCanvas, skewAngle } = estimateAndDeskew(item.splitCanvas);
       item.skewAngle = skewAngle;
 
@@ -1282,30 +1450,281 @@
       }
     }
 
-    async function runOcrQueue() {
-      if (isScanning) return;
-      if (typeof window.Tesseract === "undefined") {
-        statusMessage = "❌ Không tải được Tesseract.js. Vui lòng kiểm tra kết nối mạng.";
-        renderModal();
-        return;
+    function fixOcrConfusablesForMssv(rawToken) {
+      return String(rawToken || "")
+        .toUpperCase()
+        .replace(/[OQĐD]/g, "0")
+        .replace(/[IL|!]/g, "1")
+        .replace(/Z/g, "2")
+        .replace(/S/g, "5")
+        .replace(/G/g, "6")
+        .replace(/B/g, "8")
+        .replace(/[^A-Z0-9]/g, "");
+    }
+
+    function visualMatchFromTexts(rawTexts, studentIdx) {
+      const { byMssv, indexed } = studentIdx;
+      const combinedText = rawTexts.join("\n").trim();
+      if (!combinedText) return null;
+
+      const tokens = combinedText.split(/[\s,;:|/()]+/).map((t) => t.trim()).filter(Boolean);
+      for (const tok of tokens) {
+        const cleanM = normalizeMSSV(tok);
+        if (cleanM && byMssv.has(cleanM)) {
+          return {
+            autoEligible: true,
+            status: "Khớp vùng quét (MSSV)",
+            method: "Khoanh vùng CV (MSSV)",
+            matchedStudent: byMssv.get(cleanM),
+            candidates: [byMssv.get(cleanM)],
+            extractedName: "",
+            extractedMssv: cleanM,
+            reason: ""
+          };
+        }
+        const fixedM = fixOcrConfusablesForMssv(tok);
+        if (fixedM && fixedM.length >= 6 && byMssv.has(fixedM)) {
+          return {
+            autoEligible: true,
+            status: "Khớp vùng quét (MSSV)",
+            method: "Khoanh vùng CV (MSSV)",
+            matchedStudent: byMssv.get(fixedM),
+            candidates: [byMssv.get(fixedM)],
+            extractedName: "",
+            extractedMssv: fixedM,
+            reason: ""
+          };
+        }
       }
 
-      isScanning = true;
-      isPaused = false;
-      statusMessage = "Đang khởi tạo Tesseract.js (vie+eng)...";
+      const normFull = ` ${normalizeName(combinedText.replace(/[\r\n]+/g, " "))} `;
+      const foldedFull = ` ${foldNameNoAccents(combinedText.replace(/[\r\n]+/g, " "))} `;
+      const exactHits = [];
+      for (const entry of indexed) {
+        if (entry.normName && normFull.includes(` ${entry.normName} `)) {
+          exactHits.push(entry.student);
+        } else if (entry.foldedName && entry.foldedName.includes(" ") && foldedFull.includes(` ${entry.foldedName} `)) {
+          exactHits.push(entry.student);
+        }
+      }
+      if (exactHits.length === 1) {
+        return {
+          autoEligible: true,
+          status: "Khớp vùng quét (Họ tên)",
+          method: "Khoanh vùng CV (Họ tên)",
+          matchedStudent: exactHits[0],
+          candidates: exactHits,
+          extractedName: exactHits[0].name,
+          extractedMssv: "",
+          reason: ""
+        };
+      }
+      if (exactHits.length > 1) {
+        return {
+          autoEligible: false,
+          status: "Trùng họ tên",
+          method: "Khoanh vùng CV (Trùng tên)",
+          matchedStudent: null,
+          candidates: exactHits,
+          extractedName: exactHits[0].name,
+          extractedMssv: "",
+          reason: `Tìm thấy ${exactHits.length} sinh viên trùng họ tên trong vùng khoanh.`
+        };
+      }
+
+      const lines = combinedText.split(/[\r\n]+/).map((l) => stripNamePrefixes(l)).filter(Boolean);
+      const scored = [];
+      for (const ln of lines) {
+        const fc = foldForFilterOnly(ln);
+        if (!fc || fc.length < 4) continue;
+        for (const entry of indexed) {
+          if (Math.abs(entry.filterName.length - fc.length) > 6) continue;
+          const sc = similarity(fc, entry.filterName);
+          if (sc >= 0.72) {
+            scored.push({ student: entry.student, score: sc, raw: ln });
+          }
+        }
+        const digitTok = fixOcrConfusablesForMssv(ln);
+        if (/^\d{7,13}$/.test(digitTok)) {
+          for (const entry of indexed) {
+            if (!entry.normMssv || Math.abs(entry.normMssv.length - digitTok.length) > 1) continue;
+            if (levenshtein(digitTok, entry.normMssv) <= 1) {
+              scored.push({ student: entry.student, score: 0.94, raw: digitTok });
+            }
+          }
+        }
+      }
+
+      if (scored.length > 0) {
+        scored.sort((a, b) => b.score - a.score);
+        const unique = [];
+        const seen = new Set();
+        for (const s of scored) {
+          if (!seen.has(s.student.mssv)) {
+            seen.add(s.student.mssv);
+            unique.push(s);
+          }
+          if (unique.length >= 6) break;
+        }
+        const top = unique[0];
+        const second = unique[1];
+        const clearLead = !second || top.score - second.score >= 0.08;
+        if (top.score >= 0.84 && clearLead) {
+          return {
+            autoEligible: true,
+            status: "Khớp vùng quét (CV)",
+            method: `Khoanh vùng CV (${Math.round(top.score * 100)}%)`,
+            matchedStudent: top.student,
+            candidates: unique.map((u) => u.student),
+            extractedName: top.raw,
+            extractedMssv: "",
+            reason: ""
+          };
+        }
+        return {
+          autoEligible: false,
+          status: "Chờ xác nhận thủ công",
+          method: "Khoanh vùng CV (Gợi ý)",
+          matchedStudent: null,
+          candidates: unique.map((u) => u.student),
+          extractedName: top.raw,
+          extractedMssv: "",
+          reason: `Đã đọc "${top.raw}" — chọn đúng sinh viên bên dưới (${Math.round(top.score * 100)}% giống).`
+        };
+      }
+
+      return {
+        autoEligible: false,
+        status: "Không tìm thấy sinh viên",
+        method: "Khoanh vùng CV",
+        matchedStudent: null,
+        candidates: [],
+        extractedName: lines[0] || combinedText.slice(0, 40),
+        extractedMssv: "",
+        reason: `Vùng khoanh đọc được: "${combinedText.slice(0, 60)}" nhưng chưa khớp hồ sơ.`
+      };
+    }
+
+    async function scanCroppedRegionOnItem(item, normRect, autoUploadIfMatched) {
+      if (!item || !item.splitCanvas) return;
+      item.regionScanning = true;
+      item.error = "";
+      statusMessage = "🔍 Đang quét vùng đã khoanh (đa bộ lọc CV cho mọi font chữ)...";
       renderModal();
 
       try {
-        worker = await window.Tesseract.createWorker("vie+eng", 1, {
-          logger: (m) => {
-            if (cancelled) return;
-            if (m && m.status === "loading language traineddata") {
-              statusMessage = `Đang tải dữ liệu ngôn ngữ vie+eng (${Math.round((m.progress || 0) * 100)}%)...`;
-              const el = document.getElementById("ocr-status-text");
-              if (el) el.textContent = statusMessage;
+        const cropCanvasEl = cropCanvas(
+          item.splitCanvas,
+          Math.round(item.splitCanvas.width * normRect.x),
+          Math.round(item.splitCanvas.height * normRect.y),
+          Math.max(12, Math.round(item.splitCanvas.width * normRect.w)),
+          Math.max(12, Math.round(item.splitCanvas.height * normRect.h))
+        );
+        const cropBlob = await new Promise((resolve) => cropCanvasEl.toBlob(resolve, "image/png"));
+        if (cropBlob) {
+          const pyRes = await tryPythonCvScan(new File([cropBlob], "crop.png", { type: "image/png" }), students);
+          if (pyRes && pyRes.match && pyRes.match.auto_eligible && pyRes.match.matched_student) {
+            const stu = pyRes.match.matched_student;
+            item.agg = {
+              bestName: pyRes.extracted?.name ? { raw: pyRes.extracted.name } : item.agg?.bestName || null,
+              bestMssv: pyRes.extracted?.mssv ? { raw: pyRes.extracted.mssv } : item.agg?.bestMssv || null,
+              bestClass: item.agg?.bestClass || null
+            };
+            item.match = {
+              autoEligible: true,
+              status: "Khớp vùng quét (Python CV)",
+              method: pyRes.match.method || "Python CV",
+              matchedStudent: stu,
+              candidates: pyRes.match.candidates || [stu],
+              reason: ""
+            };
+            item.method = item.match.method;
+            item.status = item.match.status;
+            item.selectedMssv = stu.mssv;
+            if (autoUploadIfMatched) {
+              await uploadWithRetry(item, stu.mssv, 2);
             }
+            statusMessage = `✅ Đã nhận diện vùng khoanh: ${stu.name} (${stu.mssv})`;
+            return;
           }
-        });
+        }
+
+        if (typeof window.Tesseract === "undefined") {
+          throw new Error("Không tải được Tesseract.js và Python CV Server chưa bật.");
+        }
+
+        const regionRect = { key: "user_crop", label: "Vùng khoanh tay", ...normRect };
+        const variants = ["soft", "sharp", "adaptive", "inverted"];
+        const rawTexts = [];
+        const tempWorker = await window.Tesseract.createWorker("vie+eng", 1);
+        try {
+          for (const v of variants) {
+            const prep = createRegionVariant(item.splitCanvas, regionRect, v, 1200);
+            const res = await tempWorker.recognize(prep.canvas);
+            const txt = String(res?.data?.text || "").trim();
+            if (txt) rawTexts.push(txt);
+          }
+        } finally {
+          try { await tempWorker.terminate(); } catch (_) {}
+        }
+
+        const vMatch = visualMatchFromTexts(rawTexts, studentIndex);
+        if (vMatch) {
+          item.agg = {
+            bestName: vMatch.extractedName ? { raw: vMatch.extractedName } : item.agg?.bestName || null,
+            bestMssv: vMatch.extractedMssv ? { raw: vMatch.extractedMssv } : item.agg?.bestMssv || null,
+            bestClass: item.agg?.bestClass || null
+          };
+          item.match = vMatch;
+          item.method = vMatch.method;
+          item.status = vMatch.status;
+          if (vMatch.matchedStudent) {
+            item.selectedMssv = vMatch.matchedStudent.mssv;
+            if (autoUploadIfMatched) {
+              await uploadWithRetry(item, vMatch.matchedStudent.mssv, 2);
+            }
+            statusMessage = `✅ Đã nhận diện vùng khoanh: ${vMatch.matchedStudent.name} (${vMatch.matchedStudent.mssv})`;
+          } else if (vMatch.candidates && vMatch.candidates.length > 0) {
+            item.selectedMssv = vMatch.candidates[0].mssv;
+            statusMessage = `⏳ ${vMatch.reason}`;
+          } else {
+            statusMessage = `⚠️ ${vMatch.reason}`;
+          }
+        }
+      } catch (err) {
+        item.error = err.message || "Lỗi quét vùng khoanh";
+        statusMessage = "❌ " + item.error;
+      } finally {
+        item.regionScanning = false;
+        renderModal();
+        if (typeof onBatchDone === "function") onBatchDone();
+      }
+    }
+
+    async function runOcrQueue() {
+      if (isScanning) return;
+      isScanning = true;
+      isPaused = false;
+      statusMessage = "Đang khởi tạo bộ quét CV AI (Python / Tesseract.js)...";
+      renderModal();
+
+      try {
+        if (typeof window.Tesseract !== "undefined") {
+          try {
+            worker = await window.Tesseract.createWorker("vie+eng", 1, {
+              logger: (m) => {
+                if (cancelled) return;
+                if (m && m.status === "loading language traineddata") {
+                  statusMessage = `Đang tải dữ liệu ngôn ngữ vie+eng (${Math.round((m.progress || 0) * 100)}%)...`;
+                  const el = document.getElementById("ocr-status-text");
+                  if (el) el.textContent = statusMessage;
+                }
+              }
+            });
+          } catch (_) {
+            worker = null;
+          }
+        }
 
         while (!cancelled) {
           if (isPaused) {
@@ -1379,7 +1798,13 @@
       if (st === "Đã lưu thành công") {
         return `<span class="badge-status badge-checked">✅ Đã lưu (${escapeHtml(item.method)})</span>`;
       }
-      if (st === "Khớp Họ tên + MSSV" || st === "Khớp Họ tên + Lớp") {
+      if (
+        st === "Khớp Họ tên + MSSV" ||
+        st === "Khớp Họ tên + Lớp" ||
+        st === "Khớp MSSV" ||
+        st === "Khớp Họ tên" ||
+        st.startsWith("Khớp vùng quét")
+      ) {
         return `<span class="badge-status" style="background:#dbeafe; color:#1d4ed8;">✔ ${escapeHtml(st)}</span>`;
       }
       if (st === "Upload thất bại" || st === "Thông tin mâu thuẫn") {
@@ -1412,13 +1837,25 @@
 
       return `
         <div class="excel-card" style="margin-bottom:0; background:#f8fafc;">
-          <div style="font-weight:700; font-size:13.5px; color:var(--excel-green-dark); margin-bottom:8px;">
-            🔎 Kiểm tra &amp; Xác nhận tài khoản sinh viên
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+            <div style="font-weight:700; font-size:13.5px; color:var(--excel-green-dark);">
+              🔎 Khoanh vùng quét chữ trực tiếp (bất kể font) &amp; Xác nhận sinh viên
+            </div>
+            <label style="font-size:12px; display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="ocr-auto-upload-crop" type="checkbox" ${item.autoUploadCrop !== false ? "checked" : ""} />
+              Tự động upload khi khoanh vùng khớp
+            </label>
           </div>
           <div class="ocr-pending-item" style="margin-bottom:0;">
             <div>
-              <img id="ocr-detail-img" src="${item.thumbUrl}" alt="Giấy chứng nhận" class="ocr-pending-thumb" title="Nhấn để mở trang xem ảnh lớn" />
-              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Nhấn ảnh để xem cỡ lớn</div>
+              <div id="ocr-crop-wrap" style="position:relative; display:inline-block; max-width:340px; border:2px solid var(--excel-green); border-radius:6px; overflow:hidden; cursor:crosshair; user-select:none; background:#fff;">
+                <img id="ocr-detail-img" src="${item.thumbUrl}" alt="Giấy chứng nhận" style="display:block; max-width:340px; max-height:260px; width:auto; height:auto; pointer-events:none;" />
+                <canvas id="ocr-crop-overlay" style="position:absolute; left:0; top:0; width:100%; height:100%;"></canvas>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); margin-top:4px; display:flex; justify-content:space-between; gap:8px;">
+                <span>${item.regionScanning ? "⏳ Đang quét vùng khoanh..." : "🖱️ Kéo chuột khoanh ô Họ tên hoặc MSSV"}</span>
+                <a id="ocr-open-full-img" href="javascript:void(0)" style="color:var(--excel-green-dark); font-weight:600;">Xem cỡ lớn</a>
+              </div>
             </div>
             <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
               <div style="font-size:12.5px;">
@@ -1664,9 +2101,86 @@
       });
 
       if (selectedItem) {
-        document.getElementById("ocr-detail-img")?.addEventListener("click", () => {
+        document.getElementById("ocr-open-full-img")?.addEventListener("click", () => {
           window.open(selectedItem.thumbUrl, "_blank", "noopener,noreferrer");
         });
+
+        document.getElementById("ocr-auto-upload-crop")?.addEventListener("change", (e) => {
+          selectedItem.autoUploadCrop = Boolean(e.target.checked);
+        });
+
+        const cropWrap = document.getElementById("ocr-crop-wrap");
+        const cropCanvasEl = document.getElementById("ocr-crop-overlay");
+        if (cropWrap && cropCanvasEl) {
+          let dragging = false;
+          let startX = 0;
+          let startY = 0;
+          let curX = 0;
+          let curY = 0;
+
+          const syncOverlaySize = () => {
+            const rect = cropWrap.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+              cropCanvasEl.width = Math.round(rect.width);
+              cropCanvasEl.height = Math.round(rect.height);
+            }
+          };
+
+          const drawBox = () => {
+            const ctx = cropCanvasEl.getContext("2d");
+            ctx.clearRect(0, 0, cropCanvasEl.width, cropCanvasEl.height);
+            const x = Math.min(startX, curX);
+            const y = Math.min(startY, curY);
+            const w = Math.abs(curX - startX);
+            const h = Math.abs(curY - startY);
+            if (w < 4 || h < 4) return;
+            ctx.fillStyle = "rgba(16, 185, 129, 0.18)";
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = "#059669";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, w, h);
+          };
+
+          cropWrap.addEventListener("mousedown", (e) => {
+            if (selectedItem.regionScanning) return;
+            syncOverlaySize();
+            const rect = cropWrap.getBoundingClientRect();
+            startX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+            startY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+            curX = startX;
+            curY = startY;
+            dragging = true;
+          });
+
+          window.addEventListener("mousemove", (e) => {
+            if (!dragging) return;
+            const rect = cropWrap.getBoundingClientRect();
+            curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+            curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+            drawBox();
+          });
+
+          window.addEventListener("mouseup", () => {
+            if (!dragging) return;
+            dragging = false;
+            const cw = cropCanvasEl.width || 1;
+            const ch = cropCanvasEl.height || 1;
+            const x = Math.min(startX, curX);
+            const y = Math.min(startY, curY);
+            const w = Math.abs(curX - startX);
+            const h = Math.abs(curY - startY);
+            if (w >= 14 && h >= 10) {
+              const normRect = {
+                x: Math.max(0, x / cw),
+                y: Math.max(0, y / ch),
+                w: Math.min(1, w / cw),
+                h: Math.min(1, h / ch)
+              };
+              const autoUp = selectedItem.autoUploadCrop !== false;
+              scanCroppedRegionOnItem(selectedItem, normRect, autoUp);
+            }
+          });
+        }
 
         document.getElementById("ocr-detail-search")?.addEventListener("input", (e) => {
           selectedItem.searchFilter = e.target.value;
