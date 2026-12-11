@@ -21,6 +21,7 @@
   <script src="migration.js"></script>
   <script src="ocr-upload.js"></script>
   <script src="qr-attendance.js"></script>
+  <script src="nfc-attendance.js"></script>
 </head>
 <body>
 
@@ -151,6 +152,7 @@
       let currentUser = null; // { role: 'admin'|'student', name, mssv, lop }
       let activeTab = "home";
       let isQrScannerOpen = false;
+      let isNfcScannerOpen = false;
       let selectedChatMssv = null;
       let attendanceFilter = "";
       let attendanceArchiveName = "Điểm danh";
@@ -588,6 +590,10 @@
           isQrScannerOpen = false;
           window.QrAttendance?.stop();
         }
+        if (isNfcScannerOpen) {
+          isNfcScannerOpen = false;
+          window.NfcAttendance?.stop();
+        }
         activeTab = tabId;
         showStudentCerts = false;
         renderSidebarMenu();
@@ -703,7 +709,7 @@
 
       // === 2. ĐIỂM DANH (ADMIN) ===
       function renderAdminAttendance(ws) {
-        if (isQrScannerOpen) return;
+        if (isQrScannerOpen || isNfcScannerOpen) return;
         updateFormulaBar("B2", `=DIEM_DANH(UPLOAD_DANH_SACH, QUET_SUNG_MSSV, RESET_LUU_BAN_SAO)`);
         const students = getAttendanceList();
         const isCustomList = hasCustomAttendanceList();
@@ -752,6 +758,7 @@
               <input id="checkin-mssv-input" class="excel-input" style="min-width:280px;" type="text" placeholder="Quét súng hoặc nhập MSSV rồi nhấn Enter..." autocomplete="off" />
               <button id="btn-checkin" class="btn-excel btn-excel-primary" type="button">Check in</button>
               <button id="btn-qr-checkin" class="btn-excel btn-excel-secondary" type="button" style="border-color:var(--excel-green); color:var(--excel-green-dark); font-weight:700;">📷 Quét QR</button>
+              <button id="btn-nfc-checkin" class="btn-excel btn-excel-secondary" type="button" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;">📶 Quét NFC</button>
               <input id="attendance-search-input" class="excel-input" style="margin-left:auto; min-width:220px;" type="text" value="${escapeHtml(attendanceFilter)}" placeholder="Lọc nhanh tên / MSSV / lớp..." />
             </div>
             <div id="checkin-feedback">
@@ -924,6 +931,21 @@
             formatDateTimeNow,
             onExit: () => {
               isQrScannerOpen = false;
+              renderAdminAttendance(ws);
+            }
+          });
+        });
+        document.getElementById("btn-nfc-checkin")?.addEventListener("click", () => {
+          if (!window.NfcAttendance) return;
+          isNfcScannerOpen = true;
+          window.NfcAttendance.startNfcScannerView({
+            ws,
+            getAttendanceList,
+            getAllStudents: getStudents,
+            getAttendance,
+            formatDateTimeNow,
+            onExit: () => {
+              isNfcScannerOpen = false;
               renderAdminAttendance(ws);
             }
           });
@@ -2062,7 +2084,6 @@
                   return;
                 }
 
-                // Hiện bảng xác nhận trước khi lưu/đổi mật khẩu tài khoản con
                 openModal(
                   "🔔 Xác nhận lưu thay đổi tài khoản",
                   `

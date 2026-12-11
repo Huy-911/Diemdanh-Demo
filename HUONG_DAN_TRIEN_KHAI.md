@@ -1,19 +1,19 @@
 # HƯỚNG DẪN TRIỂN KHAI & BÀN GIAO DIEMDANHTKT (SUPABASE REALTIME)
 
 ## 1. Cấu trúc tệp dự án
-- [index.html](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/index.html) & [diem_danh.html](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/diem_danh.html): Giao diện chính (giữ nguyên 100% giao diện Excel, tích hợp Supabase Auth, Storage, Realtime và Migration).
-- [diem_danh.css](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/diem_danh.css): Giao diện Excel (giữ nguyên màu sắc, font, responsive).
-- [students_data.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/students_data.js): Dữ liệu mặc định 4.324 sinh viên (dùng làm nguồn cho công cụ Migration).
-- [supabase-config.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-config.js): Cấu hình `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAIL` (không chứa `service_role` key hay mật khẩu).
-- [supabase-service.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-service.js): Lớp dịch vụ Supabase Auth, phân trang dữ liệu (>1.000 dòng), Storage private + Signed URL, Realtime đồng bộ & tự động tải lại khi kết nối lại.
-- [migration.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/migration.js): Công cụ sao lưu 6 nhóm `localStorage` và chuyển dữ liệu idempotent lên Supabase.
-- [supabase-schema.sql](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-schema.sql): Toàn bộ SQL tạo bảng, khóa ngoại, index, trigger, RPC, RLS policies, Storage bucket & policies, và Realtime.
+- [index.html](index.html) & [diem_danh.html](diem_danh.html): Giao diện chính (giữ nguyên 100% giao diện Excel, tích hợp Supabase Auth, Storage, Realtime và Migration).
+- [diem_danh.css](diem_danh.css): Giao diện Excel (giữ nguyên màu sắc, font, responsive).
+- [students_data.js](students_data.js): Dữ liệu mặc định 4.324 sinh viên (dùng làm nguồn cho công cụ Migration).
+- [supabase-config.js](supabase-config.js): Cấu hình `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAIL` (không chứa `service_role` key hay mật khẩu).
+- [supabase-service.js](supabase-service.js): Lớp dịch vụ Supabase Auth, phân trang dữ liệu (>1.000 dòng), Storage private + Signed URL, Realtime đồng bộ & tự động tải lại khi kết nối lại.
+- [migration.js](migration.js): Công cụ sao lưu 6 nhóm `localStorage` và chuyển dữ liệu idempotent lên Supabase.
+- [supabase-schema.sql](supabase-schema.sql): Toàn bộ SQL tạo bảng, khóa ngoại, index, trigger, RPC, RLS policies, Storage bucket & policies, và Realtime.
 
 ---
 
 ## 2. Thiết lập Cơ sở dữ liệu, RLS & Storage trên Supabase
 1. Tạo project mới trên [Supabase](https://supabase.com).
-2. Vào **SQL Editor** -> dán toàn bộ nội dung file [supabase-schema.sql](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-schema.sql) và nhấn **Run**.
+2. Vào **SQL Editor** -> dán toàn bộ nội dung file [supabase-schema.sql](supabase-schema.sql) và nhấn **Run**.
 3. Script sẽ tự động tạo:
    - 9 bảng: `profiles`, `classes`, `students`, `attendance_sessions`, `attendance_records`, `attendance_archives`, `certificates`, `support_messages`, `activity_logs`.
    - RLS bật trên toàn bộ 9 bảng.
@@ -26,7 +26,7 @@
 
 ## 3. Hướng dẫn tạo tài khoản Quản trị viên duy nhất
 1. Vào **Supabase Dashboard -> Authentication -> Users -> Add user -> Create new user**.
-2. Nhập Email trùng với `ADMIN_EMAIL` trong [supabase-config.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-config.js) (mặc định `admin@diemdanh.tkt`) và đặt mật khẩu mạnh -> tích chọn **Auto Confirm User**.
+2. Nhập Email trùng với `ADMIN_EMAIL` trong [supabase-config.js](supabase-config.js) (mặc định `admin@diemdanh.tkt`) và đặt mật khẩu mạnh -> tích chọn **Auto Confirm User**.
 3. Mở **SQL Editor** và chạy lệnh sau để cấp quyền admin duy nhất phía server:
    ```sql
    SELECT public.set_single_admin('admin@diemdanh.tkt', 'Phan Văn Thiệt');
@@ -51,7 +51,7 @@
 ---
 
 ## 5. Hướng dẫn sử dụng Công cụ Migration
-1. Cập nhật `SUPABASE_URL` và `SUPABASE_ANON_KEY` trong [supabase-config.js](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/supabase-config.js).
+1. Cập nhật `SUPABASE_URL` và `SUPABASE_ANON_KEY` trong [supabase-config.js](supabase-config.js).
 2. Đăng nhập bằng tài khoản **Quản trị viên**.
 3. Vào tab **👥 Tạo tài khoản lưu trữ** -> nhấn **🔄 Sao lưu & Migration dữ liệu cũ**.
 4. Nhấn **⬇ 1. Tải file sao lưu localStorage (.json)** để lưu dự phòng 6 nhóm dữ liệu cũ về máy.
@@ -63,7 +63,7 @@
 ---
 
 ## 6. Hướng dẫn triển khai lên GitHub Pages
-1. Tất cả đường dẫn script/CSS trong [index.html](file:///d:/HUy/ĐI%20học/CODE/DiemdanhTKT/index.html) đều dùng đường dẫn tương đối (`diem_danh.css`, `supabase-config.js`, ...), tương thích hoàn toàn với GitHub Pages project site (`https://<username>.github.io/Diemdanh-Demo/`).
+1. Tất cả đường dẫn script/CSS trong [index.html](index.html) đều dùng đường dẫn tương đối (`diem_danh.css`, `supabase-config.js`, ...), tương thích hoàn toàn với GitHub Pages project site (`https://<username>.github.io/Diemdanh-Demo/`).
 2. Vào **Supabase Dashboard -> Authentication -> URL Configuration**:
    - Thêm URL GitHub Pages vào **Site URL** và **Redirect URLs**.
 3. Push toàn bộ file lên nhánh `main` của repository `Diemdanh-Demo` và bật **Settings -> Pages -> Deploy from branch (`main` / `/root`)**.
